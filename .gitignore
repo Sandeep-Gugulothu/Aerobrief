@@ -16,6 +16,9 @@ Thumbs.db
 .vscode/
 .idea/
 
+# Local-only tracker
+PROGRESS.md
+
 # Build & Logs
 dist/
 build/

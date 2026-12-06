@@ -27,6 +27,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build and test C++ engine
+        run: |
+          cmake -B cpp/build -S cpp
+          cmake --build cpp/build
+          ctest --test-dir cpp/build --output-on-failure
+
       - name: Lint
         run: pnpm lint
 

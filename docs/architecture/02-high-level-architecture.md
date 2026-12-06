@@ -26,7 +26,7 @@ The application exposes a documented interface that can support future integrati
 
 ## 3. High-Level Architecture
 
-![AeroBrief High-Level Architecture](../../design/diagrams/high-level-architecture.png)
+![AeroBrief High-Level Architecture](../design/diagrams/high-level-architecture.png)
 
 ## 4. Application Structure
 

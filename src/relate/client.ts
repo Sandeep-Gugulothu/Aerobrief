@@ -6,7 +6,7 @@ const DEFAULT_STORE_PATH = "./relate-store/aerobrief.rl";
 
 function resolveStorePath(): string {
   const configured = process.env.RELATE_STORE_PATH || DEFAULT_STORE_PATH;
-  const resolved = path.resolve(process.cwd(), configured);
+  const resolved = path.resolve(/*turbopackIgnore: true*/ process.cwd(), configured);
 
   // On Vercel serverless, the deployment bundle is read-only; copy seed store to /tmp
   if (process.env.VERCEL === "1") {

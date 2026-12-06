@@ -1,12 +1,18 @@
 import type { Connection } from "@relate/relate";
 import type {
+  AssetTimelineResult,
   ConfirmationStatus,
+  DecisionEvolutionLink,
   DecisionWithContext,
+  GoalImpactResult,
   GoalNode,
   GoalStatus,
   GraphEdgeDTO,
   GraphNodeDTO,
   GraphViewData,
+  PortfolioSnapshotNode,
+  PreferenceInfluenceResult,
+  PreferenceNode,
 } from "./types";
 
 export interface UpsertGoalInput {
@@ -17,6 +23,29 @@ export interface UpsertGoalInput {
   target_amount: number;
   target_date: string;
   status?: GoalStatus;
+}
+
+export interface UpsertPreferenceInput {
+  preference_id: string;
+  user_id: string;
+  category: string;
+  description: string;
+  value: string;
+}
+
+export interface UpsertSnapshotInput {
+  snapshot_id: string;
+  user_id: string;
+  snapshot_date: string;
+  total_value: number;
+  currency: string;
+  source: string;
+  asset_ids?: string[];
+  asset_observations?: Array<{
+    asset_id: string;
+    value: number;
+    allocation_pct: number;
+  }>;
 }
 
 export interface RecordDecisionInput {
@@ -30,6 +59,8 @@ export interface RecordDecisionInput {
   source: string;
   confirmation_status: ConfirmationStatus;
   goal_id?: string;
+  preference_ids?: string[];
+  supersedes_decision_id?: string;
   asset?: {
     asset_id: string;
     symbol: string;
@@ -91,6 +122,59 @@ export function upsertGoal(conn: Connection, input: UpsertGoalInput): void {
   );
 }
 
+export function updateGoal(
+  conn: Connection,
+  userId: string,
+  goalId: string,
+  patch: Partial<Omit<UpsertGoalInput, "goal_id" | "user_id">>
+): GoalNode | null {
+  const now = new Date().toISOString();
+  const existing = listGoals(conn, userId).find((g) => g.goal_id === goalId);
+  if (!existing) return null;
+
+  const updated: UpsertGoalInput = {
+    goal_id: goalId,
+    user_id: userId,
+    title: patch.title ?? existing.title,
+    description: patch.description ?? existing.description,
+    target_amount: patch.target_amount ?? existing.target_amount,
+    target_date: patch.target_date ?? existing.target_date,
+    status: patch.status ?? existing.status,
+  };
+
+  conn.query(
+    `MATCH (u:User {user_id: $userId})-[:HAS_GOAL]->(g:Goal {goal_id: $goalId})
+     SET g.title = $title,
+         g.description = $description,
+         g.target_amount = $targetAmount,
+         g.target_date = $targetDate,
+         g.status = $status,
+         g.updated_at = $now`,
+    {
+      userId,
+      goalId,
+      title: updated.title,
+      description: updated.description,
+      targetAmount: updated.target_amount,
+      targetDate: updated.target_date,
+      status: updated.status ?? "active",
+      now,
+    }
+  );
+
+  return listGoals(conn, userId).find((g) => g.goal_id === goalId) ?? null;
+}
+
+export function deleteGoal(conn: Connection, userId: string, goalId: string): boolean {
+  const res = conn.query(
+    `MATCH (u:User {user_id: $userId})-[:HAS_GOAL]->(g:Goal {goal_id: $goalId})
+     DETACH DELETE g
+     RETURN count(*) AS deleted_count`,
+    { userId, goalId }
+  );
+  return Number(res.rows[0]?.deleted_count ?? 0) > 0;
+}
+
 export function listGoals(conn: Connection, userId: string): GoalNode[] {
   const res = conn.query(
     `MATCH (u:User {user_id: $userId})-[:HAS_GOAL]->(g:Goal)
@@ -107,6 +191,144 @@ export function listGoals(conn: Connection, userId: string): GoalNode[] {
     { userId }
   );
   return res.rows as unknown as GoalNode[];
+}
+
+export function upsertPreference(conn: Connection, input: UpsertPreferenceInput): void {
+  const now = new Date().toISOString();
+  conn.query(
+    `MERGE (u:User {user_id: $userId})
+     ON CREATE SET u.name = $userId, u.created_at = $now
+     MERGE (p:Preference {preference_id: $prefId})
+     ON CREATE SET
+       p.user_id = $userId,
+       p.category = $category,
+       p.description = $description,
+       p.value = $value,
+       p.created_at = $now,
+       p.updated_at = $now
+     ON MATCH SET
+       p.category = $category,
+       p.description = $description,
+       p.value = $value,
+       p.updated_at = $now
+     MERGE (u)-[:HAS_PREFERENCE]->(p)`,
+    {
+      userId: input.user_id,
+      prefId: input.preference_id,
+      category: input.category,
+      description: input.description,
+      value: input.value,
+      now,
+    }
+  );
+}
+
+export function listPreferences(conn: Connection, userId: string): PreferenceNode[] {
+  const res = conn.query(
+    `MATCH (u:User {user_id: $userId})-[:HAS_PREFERENCE]->(p:Preference)
+     RETURN p.preference_id AS preference_id,
+            p.user_id AS user_id,
+            p.category AS category,
+            p.description AS description,
+            p.value AS value,
+            p.created_at AS created_at,
+            p.updated_at AS updated_at
+     ORDER BY p.created_at DESC`,
+    { userId }
+  );
+  return res.rows as unknown as PreferenceNode[];
+}
+
+export function deletePreference(
+  conn: Connection,
+  userId: string,
+  preferenceId: string
+): boolean {
+  const res = conn.query(
+    `MATCH (u:User {user_id: $userId})-[:HAS_PREFERENCE]->(p:Preference {preference_id: $preferenceId})
+     DETACH DELETE p
+     RETURN count(*) AS deleted_count`,
+    { userId, preferenceId }
+  );
+  return Number(res.rows[0]?.deleted_count ?? 0) > 0;
+}
+
+export function upsertPortfolioSnapshot(
+  conn: Connection,
+  input: UpsertSnapshotInput
+): void {
+  const now = new Date().toISOString();
+  conn.query(
+    `MERGE (u:User {user_id: $userId})
+     ON CREATE SET u.name = $userId, u.created_at = $now
+     MERGE (s:PortfolioSnapshot {snapshot_id: $snapshotId})
+     ON CREATE SET
+       s.user_id = $userId,
+       s.snapshot_date = $snapshotDate,
+       s.total_value = $totalValue,
+       s.currency = $currency,
+       s.source = $source,
+       s.created_at = $now
+     ON MATCH SET
+       s.snapshot_date = $snapshotDate,
+       s.total_value = $totalValue,
+       s.currency = $currency,
+       s.source = $source
+     MERGE (u)-[:HAS_SNAPSHOT]->(s)`,
+    {
+      userId: input.user_id,
+      snapshotId: input.snapshot_id,
+      snapshotDate: input.snapshot_date,
+      totalValue: input.total_value,
+      currency: input.currency,
+      source: input.source,
+      now,
+    }
+  );
+
+  for (const obs of input.asset_observations ?? []) {
+    conn.query(
+      `MATCH (a:Asset {asset_id: $assetId})
+       MATCH (u:User {user_id: $userId})-[:HAS_SNAPSHOT]->(s:PortfolioSnapshot {snapshot_id: $snapshotId})
+       MERGE (a)-[r:OBSERVED_IN]->(s)
+       SET r.value = $value, r.allocation_pct = $allocationPct`,
+      {
+        userId: input.user_id,
+        snapshotId: input.snapshot_id,
+        assetId: obs.asset_id,
+        value: obs.value,
+        allocationPct: obs.allocation_pct,
+      }
+    );
+  }
+
+  for (const assetId of input.asset_ids ?? []) {
+    conn.query(
+      `MATCH (a:Asset {asset_id: $assetId})
+       MATCH (u:User {user_id: $userId})-[:HAS_SNAPSHOT]->(s:PortfolioSnapshot {snapshot_id: $snapshotId})
+       MERGE (a)-[:OBSERVED_IN]->(s)`,
+      { userId: input.user_id, snapshotId: input.snapshot_id, assetId }
+    );
+  }
+}
+
+export function listPortfolioSnapshots(
+  conn: Connection,
+  userId: string
+): PortfolioSnapshotNode[] {
+  const res = conn.query(
+    `MATCH (u:User {user_id: $userId})-[:HAS_SNAPSHOT]->(s:PortfolioSnapshot)
+     RETURN s.snapshot_id AS snapshot_id,
+            s.user_id AS user_id,
+            s.snapshot_date AS snapshot_date,
+            s.total_value AS total_value,
+            s.currency AS currency,
+            s.source AS source,
+            s.created_at AS created_at
+     ORDER BY s.snapshot_date DESC`,
+    { userId }
+  );
+  return res.rows as unknown as PortfolioSnapshotNode[];
 }
 
 export function recordDecision(conn: Connection, input: RecordDecisionInput): void {
@@ -160,6 +382,28 @@ export function recordDecision(conn: Connection, input: RecordDecisionInput): vo
     );
   }
 
+  for (const prefId of input.preference_ids ?? []) {
+    conn.query(
+      `MATCH (u:User {user_id: $userId})-[:HAS_PREFERENCE]->(p:Preference {preference_id: $prefId})
+       MATCH (u)-[:MADE_DECISION]->(d:Decision {decision_id: $decisionId})
+       MERGE (d)-[:INFLUENCED_BY]->(p)`,
+      { userId: input.user_id, prefId, decisionId: input.decision_id }
+    );
+  }
+
+  if (input.supersedes_decision_id) {
+    conn.query(
+      `MATCH (u:User {user_id: $userId})-[:MADE_DECISION]->(newer:Decision {decision_id: $decisionId})
+       MATCH (u)-[:MADE_DECISION]->(older:Decision {decision_id: $olderId})
+       MERGE (newer)-[:SUPERSEDES]->(older)`,
+      {
+        userId: input.user_id,
+        decisionId: input.decision_id,
+        olderId: input.supersedes_decision_id,
+      }
+    );
+  }
+
   if (input.asset) {
     conn.query(
       `MATCH (d:Decision {decision_id: $decisionId, user_id: $userId})
@@ -207,6 +451,55 @@ export function recordDecision(conn: Connection, input: RecordDecisionInput): vo
   }
 }
 
+export function updateDecision(
+  conn: Connection,
+  userId: string,
+  decisionId: string,
+  patch: {
+    description?: string;
+    reasoning?: string;
+    amount?: number;
+    currency?: string;
+    decision_date?: string;
+    confirmation_status?: ConfirmationStatus;
+  }
+): DecisionWithContext | null {
+  const existing = listDecisionsWithContext(conn, userId).find(
+    (d) => d.decision.decision_id === decisionId
+  );
+  if (!existing) return null;
+
+  const now = new Date().toISOString();
+  conn.query(
+    `MATCH (u:User {user_id: $userId})-[:MADE_DECISION]->(d:Decision {decision_id: $decisionId})
+     SET d.description = $description,
+         d.reasoning = $reasoning,
+         d.amount = $amount,
+         d.currency = $currency,
+         d.decision_date = $decisionDate,
+         d.confirmation_status = $confirmationStatus,
+         d.updated_at = $now`,
+    {
+      userId,
+      decisionId,
+      description: patch.description ?? existing.decision.description,
+      reasoning: patch.reasoning ?? existing.decision.reasoning,
+      amount: patch.amount ?? existing.decision.amount,
+      currency: patch.currency ?? existing.decision.currency,
+      decisionDate: patch.decision_date ?? existing.decision.decision_date,
+      confirmationStatus:
+        patch.confirmation_status ?? existing.decision.confirmation_status,
+      now,
+    }
+  );
+
+  return (
+    listDecisionsWithContext(conn, userId).find(
+      (d) => d.decision.decision_id === decisionId
+    ) ?? null
+  );
+}
+
 export function listDecisionsWithContext(
   conn: Connection,
   userId: string
@@ -215,6 +508,15 @@ export function listDecisionsWithContext(
     `MATCH (u:User {user_id: $userId})-[:MADE_DECISION]->(d:Decision)
      OPTIONAL MATCH (d)-[:MOTIVATED_BY]->(g:Goal)
      OPTIONAL MATCH (d)-[:INVESTED_IN]->(a:Asset)
+     OPTIONAL MATCH (d)-[:SUPERSEDES]->(prev:Decision)
+     OPTIONAL MATCH (d)-[:INFLUENCED_BY]->(p:Preference)
+     WITH d, g, a, prev,
+          collect(DISTINCT CASE WHEN p IS NOT NULL THEN {
+            preference_id: p.preference_id,
+            category: p.category,
+            value: p.value,
+            description: p.description
+          } END) AS preference_list
      OPTIONAL MATCH (d)-[:SUPPORTED_BY]->(e:Evidence)
      RETURN d.decision_id AS decision_id,
             d.user_id AS user_id,
@@ -234,6 +536,8 @@ export function listDecisionsWithContext(
             a.symbol AS asset_symbol,
             a.name AS asset_name,
             a.asset_type AS asset_type,
+            prev.decision_id AS supersedes_decision_id,
+            preference_list,
             collect(DISTINCT CASE WHEN e IS NOT NULL THEN {
               evidence_id: e.evidence_id,
               content: e.content,
@@ -273,9 +577,15 @@ export function listDecisionsWithContext(
           asset_type: String(row.asset_type),
         }
       : null,
+    preferences: Array.isArray(row.preference_list)
+      ? (row.preference_list.filter(Boolean) as DecisionWithContext["preferences"])
+      : [],
     evidence: Array.isArray(row.evidence_list)
       ? (row.evidence_list.filter(Boolean) as DecisionWithContext["evidence"])
       : [],
+    supersedes_decision_id: row.supersedes_decision_id
+      ? String(row.supersedes_decision_id)
+      : null,
   }));
 }
 
@@ -294,10 +604,46 @@ export function deleteDecision(
   return count > 0;
 }
 
+function extractNodeId(props: Record<string, unknown>): string {
+  return String(
+    props.goal_id ??
+      props.decision_id ??
+      props.evidence_id ??
+      props.asset_id ??
+      props.preference_id ??
+      props.snapshot_id ??
+      props.user_id ??
+      ""
+  );
+}
+
+function extractNodeLabel(props: Record<string, unknown>, fallback: string): string {
+  return String(
+    props.title ??
+      props.description ??
+      props.name ??
+      props.symbol ??
+      props.value ??
+      props.snapshot_date ??
+      props.content ??
+      fallback
+  );
+}
+
 export function getGraphForUser(conn: Connection, userId: string): GraphViewData {
   const nodesMap = new Map<string, GraphNodeDTO>();
   const edges: GraphEdgeDTO[] = [];
+  const edgeKeys = new Set<string>();
 
+  const addEdge = (source: string, target: string, type: string) => {
+    const key = `${source}->${type}->${target}`;
+    if (!edgeKeys.has(key)) {
+      edgeKeys.add(key);
+      edges.push({ source, target, type });
+    }
+  };
+
+  // User -> primary nodes
   const res = conn.query(
     `MATCH (u:User {user_id: $userId})-[r]->(n)
      RETURN u.user_id AS uid, u.name AS uname, type(r) AS relType, labels(n) AS nLabels, properties(n) AS nProps`,
@@ -318,27 +664,22 @@ export function getGraphForUser(conn: Connection, userId: string): GraphViewData
     const props = (row.nProps ?? {}) as Record<string, unknown>;
     const labels = (row.nLabels ?? []) as string[];
     const nodeType = (labels[0] ?? "Goal") as GraphNodeDTO["type"];
-    const targetId = String(
-      props.goal_id ?? props.decision_id ?? props.evidence_id ?? props.asset_id ?? ""
-    );
+    const targetId = extractNodeId(props);
     if (!targetId) continue;
 
     if (!nodesMap.has(targetId)) {
       nodesMap.set(targetId, {
         id: targetId,
-        label: String(props.title ?? props.description ?? props.name ?? props.content ?? targetId),
+        label: extractNodeLabel(props, targetId),
         type: nodeType,
         properties: props,
       });
     }
 
-    edges.push({
-      source: uid,
-      target: targetId,
-      type: String(row.relType),
-    });
+    addEdge(uid, targetId, String(row.relType));
   }
 
+  // Decision -> Goal / Asset / Preference / Evidence / Decision
   const dRes = conn.query(
     `MATCH (u:User {user_id: $userId})-[:MADE_DECISION]->(d:Decision)-[r]->(m)
      RETURN d.decision_id AS did, type(r) AS relType, labels(m) AS mLabels, properties(m) AS mProps`,
@@ -350,29 +691,336 @@ export function getGraphForUser(conn: Connection, userId: string): GraphViewData
     const props = (row.mProps ?? {}) as Record<string, unknown>;
     const labels = (row.mLabels ?? []) as string[];
     const nodeType = (labels[0] ?? "Asset") as GraphNodeDTO["type"];
-    const targetId = String(
-      props.goal_id ?? props.asset_id ?? props.evidence_id ?? props.decision_id ?? ""
-    );
+    const targetId = extractNodeId(props);
     if (!targetId) continue;
 
     if (!nodesMap.has(targetId)) {
       nodesMap.set(targetId, {
         id: targetId,
-        label: String(props.title ?? props.name ?? props.symbol ?? props.content ?? targetId),
+        label: extractNodeLabel(props, targetId),
         type: nodeType,
         properties: props,
       });
     }
 
-    edges.push({
-      source: did,
-      target: targetId,
-      type: String(row.relType),
-    });
+    addEdge(did, targetId, String(row.relType));
+  }
+
+  // Asset -> OBSERVED_IN -> PortfolioSnapshot
+  const sRes = conn.query(
+    `MATCH (a:Asset)-[r:OBSERVED_IN]->(s:PortfolioSnapshot)<-[:HAS_SNAPSHOT]-(u:User {user_id: $userId})
+     RETURN properties(a) AS aProps, labels(a) AS aLabels, s.snapshot_id AS sid`,
+    { userId }
+  );
+
+  for (const row of sRes.rows) {
+    const props = (row.aProps ?? {}) as Record<string, unknown>;
+    const labels = (row.aLabels ?? []) as string[];
+    const assetId = extractNodeId(props);
+    const sid = String(row.sid);
+    if (!assetId || !sid) continue;
+
+    if (!nodesMap.has(assetId)) {
+      nodesMap.set(assetId, {
+        id: assetId,
+        label: extractNodeLabel(props, assetId),
+        type: (labels[0] ?? "Asset") as GraphNodeDTO["type"],
+        properties: props,
+      });
+    }
+
+    addEdge(assetId, sid, "OBSERVED_IN");
   }
 
   return {
     nodes: Array.from(nodesMap.values()),
     edges,
   };
+}
+
+/**
+ * Multi-hop Cypher traversal:
+ * (User)-[:HAS_GOAL]->(Goal)<-[:MOTIVATED_BY]-(Decision)-[:INVESTED_IN]->(Asset)
+ * Also checks if any Decision was superseded by a newer Decision.
+ */
+export function getGoalImpactGraph(
+  conn: Connection,
+  userId: string,
+  goalFilter?: string
+): GoalImpactResult[] {
+  const res = conn.query(
+    `MATCH (u:User {user_id: $userId})-[:HAS_GOAL]->(g:Goal)
+     OPTIONAL MATCH (u)-[:MADE_DECISION]->(d:Decision)-[:MOTIVATED_BY]->(g)
+     OPTIONAL MATCH (d)-[:INVESTED_IN]->(a:Asset)
+     OPTIONAL MATCH (newer:Decision)-[:SUPERSEDES]->(d)
+     RETURN g.goal_id AS goal_id,
+            g.title AS goal_title,
+            g.target_amount AS target_amount,
+            g.target_date AS target_date,
+            g.status AS goal_status,
+            d.decision_id AS decision_id,
+            d.description AS description,
+            d.reasoning AS reasoning,
+            d.amount AS amount,
+            d.currency AS currency,
+            d.decision_date AS decision_date,
+            d.confirmation_status AS confirmation_status,
+            newer.decision_id AS superseded_by,
+            a.asset_id AS asset_id,
+            a.symbol AS asset_symbol,
+            a.name AS asset_name
+     ORDER BY g.title ASC, d.decision_date DESC`,
+    { userId }
+  );
+
+  const byGoal = new Map<string, GoalImpactResult>();
+  const needle = goalFilter?.trim().toLowerCase();
+
+  for (const row of res.rows) {
+    const goalId = String(row.goal_id);
+    const goalTitle = String(row.goal_title);
+    if (
+      needle &&
+      !goalId.toLowerCase().includes(needle) &&
+      !goalTitle.toLowerCase().includes(needle)
+    ) {
+      continue;
+    }
+
+    if (!byGoal.has(goalId)) {
+      byGoal.set(goalId, {
+        goal: {
+          goal_id: goalId,
+          title: goalTitle,
+          target_amount: Number(row.target_amount),
+          target_date: String(row.target_date),
+          status: row.goal_status as GoalStatus,
+        },
+        decisions: [],
+        total_allocated: 0,
+      });
+    }
+
+    const entry = byGoal.get(goalId)!;
+    if (row.decision_id) {
+      const amount = Number(row.amount ?? 0);
+      const supersededBy = row.superseded_by ? String(row.superseded_by) : null;
+      entry.decisions.push({
+        decision_id: String(row.decision_id),
+        description: String(row.description),
+        reasoning: String(row.reasoning),
+        amount,
+        currency: String(row.currency ?? "INR"),
+        decision_date: String(row.decision_date),
+        confirmation_status: row.confirmation_status as ConfirmationStatus,
+        superseded_by: supersededBy,
+        asset: row.asset_id
+          ? {
+              asset_id: String(row.asset_id),
+              symbol: String(row.asset_symbol),
+              name: String(row.asset_name),
+            }
+          : null,
+      });
+      if (!supersededBy) {
+        entry.total_allocated += amount;
+      }
+    }
+  }
+
+  return Array.from(byGoal.values());
+}
+
+/**
+ * Multi-hop Cypher traversal:
+ * (newer:Decision)-[:SUPERSEDES]->(older:Decision) with connected Assets & Goal.
+ */
+export function getDecisionEvolutionChain(
+  conn: Connection,
+  userId: string
+): DecisionEvolutionLink[] {
+  const res = conn.query(
+    `MATCH (u:User {user_id: $userId})-[:MADE_DECISION]->(newer:Decision)-[:SUPERSEDES]->(older:Decision)
+     OPTIONAL MATCH (newer)-[:MOTIVATED_BY]->(g:Goal)
+     OPTIONAL MATCH (newer)-[:INVESTED_IN]->(na:Asset)
+     OPTIONAL MATCH (older)-[:INVESTED_IN]->(oa:Asset)
+     RETURN newer.decision_id AS newer_decision_id,
+            newer.description AS newer_description,
+            newer.reasoning AS newer_reasoning,
+            newer.decision_date AS newer_date,
+            na.symbol AS newer_asset_symbol,
+            older.decision_id AS older_decision_id,
+            older.description AS older_description,
+            older.reasoning AS older_reasoning,
+            older.decision_date AS older_date,
+            oa.symbol AS older_asset_symbol,
+            g.title AS goal_title
+     ORDER BY newer.decision_date DESC`,
+    { userId }
+  );
+
+  return res.rows.map((row) => ({
+    newer_decision_id: String(row.newer_decision_id),
+    newer_description: String(row.newer_description),
+    newer_reasoning: String(row.newer_reasoning),
+    newer_date: String(row.newer_date),
+    newer_asset_symbol: row.newer_asset_symbol ? String(row.newer_asset_symbol) : null,
+    older_decision_id: String(row.older_decision_id),
+    older_description: String(row.older_description),
+    older_reasoning: String(row.older_reasoning),
+    older_date: String(row.older_date),
+    older_asset_symbol: row.older_asset_symbol ? String(row.older_asset_symbol) : null,
+    goal_title: row.goal_title ? String(row.goal_title) : null,
+  }));
+}
+
+/**
+ * Multi-hop Cypher traversal:
+ * (Preference)<-[:INFLUENCED_BY]-(Decision)-[:MOTIVATED_BY]->(Goal)
+ */
+export function getPreferenceInfluence(
+  conn: Connection,
+  userId: string
+): PreferenceInfluenceResult[] {
+  const res = conn.query(
+    `MATCH (u:User {user_id: $userId})-[:HAS_PREFERENCE]->(p:Preference)
+     OPTIONAL MATCH (u)-[:MADE_DECISION]->(d:Decision)-[:INFLUENCED_BY]->(p)
+     OPTIONAL MATCH (d)-[:MOTIVATED_BY]->(g:Goal)
+     RETURN p.preference_id AS preference_id,
+            p.category AS category,
+            p.value AS value,
+            p.description AS description,
+            d.decision_id AS decision_id,
+            d.description AS decision_description,
+            g.title AS goal_title
+     ORDER BY p.category ASC`,
+    { userId }
+  );
+
+  const byPref = new Map<string, PreferenceInfluenceResult>();
+  for (const row of res.rows) {
+    const pid = String(row.preference_id);
+    if (!byPref.has(pid)) {
+      byPref.set(pid, {
+        preference_id: pid,
+        category: String(row.category),
+        value: String(row.value),
+        description: String(row.description ?? ""),
+        decision_count: 0,
+        decisions: [],
+      });
+    }
+    const entry = byPref.get(pid)!;
+    if (row.decision_id) {
+      entry.decisions.push({
+        decision_id: String(row.decision_id),
+        description: String(row.decision_description),
+        goal_title: row.goal_title ? String(row.goal_title) : null,
+      });
+      entry.decision_count = entry.decisions.length;
+    }
+  }
+
+  return Array.from(byPref.values()).sort(
+    (a, b) => b.decision_count - a.decision_count
+  );
+}
+
+/**
+ * Multi-hop Cypher traversal:
+ * (Decision)-[:INVESTED_IN]->(Asset)-[obs:OBSERVED_IN]->(PortfolioSnapshot)
+ */
+export function getAssetTimeline(
+  conn: Connection,
+  userId: string,
+  assetFilter?: string
+): AssetTimelineResult[] {
+  const decRes = conn.query(
+    `MATCH (u:User {user_id: $userId})-[:MADE_DECISION]->(d:Decision)-[:INVESTED_IN]->(a:Asset)
+     OPTIONAL MATCH (d)-[:MOTIVATED_BY]->(g:Goal)
+     RETURN a.asset_id AS asset_id,
+            a.symbol AS symbol,
+            a.name AS name,
+            a.asset_type AS asset_type,
+            d.decision_id AS decision_id,
+            d.description AS description,
+            d.reasoning AS reasoning,
+            d.amount AS amount,
+            d.decision_date AS decision_date,
+            g.title AS goal_title
+     ORDER BY d.decision_date ASC`,
+    { userId }
+  );
+
+  const snapRes = conn.query(
+    `MATCH (u:User {user_id: $userId})-[:HAS_SNAPSHOT]->(s:PortfolioSnapshot)<-[obs:OBSERVED_IN]-(a:Asset)
+     RETURN a.asset_id AS asset_id,
+            a.symbol AS symbol,
+            a.name AS name,
+            a.asset_type AS asset_type,
+            s.snapshot_id AS snapshot_id,
+            s.snapshot_date AS snapshot_date,
+            s.total_value AS total_value,
+            obs.value AS asset_value,
+            obs.allocation_pct AS allocation_pct
+     ORDER BY s.snapshot_date ASC`,
+    { userId }
+  );
+
+  const byAsset = new Map<string, AssetTimelineResult>();
+  const needle = assetFilter?.trim().toLowerCase();
+
+  const ensureAsset = (row: Record<string, unknown>): AssetTimelineResult | null => {
+    const assetId = String(row.asset_id);
+    const symbol = String(row.symbol);
+    const name = String(row.name);
+    if (
+      needle &&
+      !assetId.toLowerCase().includes(needle) &&
+      !symbol.toLowerCase().includes(needle) &&
+      !name.toLowerCase().includes(needle)
+    ) {
+      return null;
+    }
+    if (!byAsset.has(assetId)) {
+      byAsset.set(assetId, {
+        asset: {
+          asset_id: assetId,
+          symbol,
+          name,
+          asset_type: String(row.asset_type),
+        },
+        decisions: [],
+        snapshots: [],
+      });
+    }
+    return byAsset.get(assetId)!;
+  };
+
+  for (const row of decRes.rows) {
+    const entry = ensureAsset(row);
+    if (!entry) continue;
+    entry.decisions.push({
+      decision_id: String(row.decision_id),
+      description: String(row.description),
+      reasoning: String(row.reasoning),
+      amount: Number(row.amount),
+      decision_date: String(row.decision_date),
+      goal_title: row.goal_title ? String(row.goal_title) : null,
+    });
+  }
+
+  for (const row of snapRes.rows) {
+    const entry = ensureAsset(row);
+    if (!entry) continue;
+    entry.snapshots.push({
+      snapshot_id: String(row.snapshot_id),
+      snapshot_date: String(row.snapshot_date),
+      value: Number(row.asset_value ?? 0),
+      allocation_pct: Number(row.allocation_pct ?? 0),
+      total_portfolio_value: Number(row.total_value ?? 0),
+    });
+  }
+
+  return Array.from(byAsset.values());
 }
