@@ -415,7 +415,7 @@ A future multi-instance deployment would require a revised storage and coordinat
 |---|---|---|
 | Frontend | Next.js | Web application |
 | UI | React | Interactive interface |
-| Language | TypeScript | Application implementation |
+| Language | TypeScript & C++20 | Application & Core Context Engine |
 | Runtime | Node.js | Server-side execution |
 | API | Next.js Route Handlers | Application interface |
 | Graph Engine | Relate | Connected financial memory |

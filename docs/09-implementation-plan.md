@@ -10,7 +10,8 @@
    - Singleton Relate database manager opening `relate-store/aerobrief.rl` (with `db.checkpoint()` on writes).
    - Parameterized Cypher repository for `User`, `Goal`, `Decision`, `Asset`, `Preference`, `PortfolioSnapshot`, `Evidence`.
    - Synthetic seed script (`scripts/seed.ts`) to populate `relate-store/aerobrief.rl` for judges.
-3. **Memory & Retrieval Domain (`src/memory/`, `src/ai/`)**
+3. **Memory & Retrieval Domain (`src/memory/`, `src/ai/`, `cpp/`)**
+   - C++20 Context Engine (`cpp/`) for scoring and ranking connected memories (`Decision` + `Goal` + `Asset` + `Evidence`).
    - Idempotent create/read/update/delete operations (`MERGE` + ownership checks).
    - Multi-hop Cypher retrieval (e.g., *Decision → MOTIVATED_BY → Goal*, *Decision → INVESTED_IN → Asset*, *Decision → SUPPORTED_BY → Evidence*).
    - AI Context Builder + BYOK AI Provider Adapter (OpenAI / Gemini) with graceful fallback if no API key is set.

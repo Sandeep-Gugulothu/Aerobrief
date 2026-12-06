@@ -20,4 +20,6 @@ Thumbs.db
 dist/
 build/
 .next/
+cpp/build/
+*.tsbuildinfo
 *.log
