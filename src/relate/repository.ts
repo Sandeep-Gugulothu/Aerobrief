@@ -265,21 +265,18 @@ export function upsertPortfolioSnapshot(
      ON CREATE SET
        s.user_id = $userId,
        s.snapshot_date = $snapshotDate,
-       s.total_value = $totalValue,
        s.currency = $currency,
        s.source = $source,
        s.created_at = $now
      ON MATCH SET
        s.snapshot_date = $snapshotDate,
-       s.total_value = $totalValue,
        s.currency = $currency,
        s.source = $source
-     MERGE (u)-[:HAS_SNAPSHOT]->(s)`,
+     REMOVE s.total_value`,
     {
       userId: input.user_id,
       snapshotId: input.snapshot_id,
       snapshotDate: input.snapshot_date,
-      totalValue: input.total_value,
       currency: input.currency,
       source: input.source,
       now,
@@ -289,15 +286,16 @@ export function upsertPortfolioSnapshot(
   for (const obs of input.asset_observations ?? []) {
     conn.query(
       `MATCH (a:Asset {asset_id: $assetId})
-       MATCH (u:User {user_id: $userId})-[:HAS_SNAPSHOT]->(s:PortfolioSnapshot {snapshot_id: $snapshotId})
+       MATCH (s:PortfolioSnapshot {user_id: $userId, snapshot_id: $snapshotId})
        MERGE (a)-[r:OBSERVED_IN]->(s)
-       SET r.value = $value, r.allocation_pct = $allocationPct`,
+       SET r.value_minor = $valueMinor, r.currency = $currency
+       REMOVE r.value, r.allocation_pct`,
       {
         userId: input.user_id,
         snapshotId: input.snapshot_id,
         assetId: obs.asset_id,
-        value: obs.value,
-        allocationPct: obs.allocation_pct,
+        valueMinor: Math.round(obs.value * 100),
+        currency: input.currency,
       }
     );
   }
@@ -305,7 +303,7 @@ export function upsertPortfolioSnapshot(
   for (const assetId of input.asset_ids ?? []) {
     conn.query(
       `MATCH (a:Asset {asset_id: $assetId})
-       MATCH (u:User {user_id: $userId})-[:HAS_SNAPSHOT]->(s:PortfolioSnapshot {snapshot_id: $snapshotId})
+       MATCH (s:PortfolioSnapshot {user_id: $userId, snapshot_id: $snapshotId})
        MERGE (a)-[:OBSERVED_IN]->(s)`,
       { userId: input.user_id, snapshotId: input.snapshot_id, assetId }
     );
@@ -317,11 +315,12 @@ export function listPortfolioSnapshots(
   userId: string
 ): PortfolioSnapshotNode[] {
   const res = conn.query(
-    `MATCH (u:User {user_id: $userId})-[:HAS_SNAPSHOT]->(s:PortfolioSnapshot)
+    `MATCH (s:PortfolioSnapshot {user_id: $userId})
+     OPTIONAL MATCH (:Asset)-[obs:OBSERVED_IN]->(s)
      RETURN s.snapshot_id AS snapshot_id,
             s.user_id AS user_id,
             s.snapshot_date AS snapshot_date,
-            s.total_value AS total_value,
+            sum(obs.value_minor) / 100 AS total_value,
             s.currency AS currency,
             s.source AS source,
             s.created_at AS created_at
@@ -342,7 +341,7 @@ export function recordDecision(conn: Connection, input: RecordDecisionInput): vo
        d.user_id = $userId,
        d.description = $description,
        d.reasoning = $reasoning,
-       d.amount = $amount,
+       d.amount_minor = $amountMinor,
        d.currency = $currency,
        d.decision_date = $decisionDate,
        d.source = $source,
@@ -352,12 +351,13 @@ export function recordDecision(conn: Connection, input: RecordDecisionInput): vo
      ON MATCH SET
        d.description = $description,
        d.reasoning = $reasoning,
-       d.amount = $amount,
+        d.amount_minor = $amountMinor,
        d.currency = $currency,
        d.decision_date = $decisionDate,
        d.source = $source,
        d.confirmation_status = $confirmationStatus,
        d.updated_at = $now
+      REMOVE d.amount
      MERGE (u)-[:MADE_DECISION]->(d)`,
     {
       userId: input.user_id,
@@ -365,6 +365,7 @@ export function recordDecision(conn: Connection, input: RecordDecisionInput): vo
       description: input.description,
       reasoning: input.reasoning,
       amount: input.amount,
+      amountMinor: Math.round(input.amount * 100),
       currency: input.currency,
       decisionDate: input.decision_date,
       source: input.source,
@@ -395,7 +396,7 @@ export function recordDecision(conn: Connection, input: RecordDecisionInput): vo
     conn.query(
       `MATCH (u:User {user_id: $userId})-[:MADE_DECISION]->(newer:Decision {decision_id: $decisionId})
        MATCH (u)-[:MADE_DECISION]->(older:Decision {decision_id: $olderId})
-       MERGE (newer)-[:SUPERSEDES]->(older)`,
+       MERGE (newer)-[:REVISES]->(older)`,
       {
         userId: input.user_id,
         decisionId: input.decision_id,
@@ -413,7 +414,9 @@ export function recordDecision(conn: Connection, input: RecordDecisionInput): vo
          a.name = $name,
          a.asset_type = $assetType,
          a.description = $description
-       MERGE (d)-[:INVESTED_IN]->(a)`,
+       MERGE (d)-[r:INVOLVES]->(a)
+       SET r.action = $action, r.amount_minor = $amountMinor
+       REMOVE r.amount`,
       {
         userId: input.user_id,
         decisionId: input.decision_id,
@@ -422,6 +425,8 @@ export function recordDecision(conn: Connection, input: RecordDecisionInput): vo
         name: input.asset.name,
         assetType: input.asset.asset_type,
         description: input.asset.description ?? "",
+        action: "buy",
+        amountMinor: Math.round(input.amount * 100),
       }
     );
   }
@@ -436,7 +441,6 @@ export function recordDecision(conn: Connection, input: RecordDecisionInput): vo
          e.content = $content,
          e.source = $source,
          e.created_at = $now
-       MERGE (u)-[:HAS_EVIDENCE]->(e)
        MERGE (d)-[:SUPPORTED_BY]->(e)`,
       {
         userId: input.user_id,
@@ -474,17 +478,20 @@ export function updateDecision(
     `MATCH (u:User {user_id: $userId})-[:MADE_DECISION]->(d:Decision {decision_id: $decisionId})
      SET d.description = $description,
          d.reasoning = $reasoning,
-         d.amount = $amount,
+         d.amount_minor = $amountMinor,
          d.currency = $currency,
          d.decision_date = $decisionDate,
          d.confirmation_status = $confirmationStatus,
-         d.updated_at = $now`,
+         d.updated_at = $now
+     REMOVE d.amount`,
+
     {
       userId,
       decisionId,
       description: patch.description ?? existing.decision.description,
       reasoning: patch.reasoning ?? existing.decision.reasoning,
       amount: patch.amount ?? existing.decision.amount,
+      amountMinor: Math.round((patch.amount ?? existing.decision.amount) * 100),
       currency: patch.currency ?? existing.decision.currency,
       decisionDate: patch.decision_date ?? existing.decision.decision_date,
       confirmationStatus:
@@ -507,8 +514,8 @@ export function listDecisionsWithContext(
   const res = conn.query(
     `MATCH (u:User {user_id: $userId})-[:MADE_DECISION]->(d:Decision)
      OPTIONAL MATCH (d)-[:MOTIVATED_BY]->(g:Goal)
-     OPTIONAL MATCH (d)-[:INVESTED_IN]->(a:Asset)
-     OPTIONAL MATCH (d)-[:SUPERSEDES]->(prev:Decision)
+     OPTIONAL MATCH (d)-[:INVOLVES]->(a:Asset)
+     OPTIONAL MATCH (d)-[:REVISES]->(prev:Decision)
      OPTIONAL MATCH (d)-[:INFLUENCED_BY]->(p:Preference)
      WITH d, g, a, prev,
           collect(DISTINCT CASE WHEN p IS NOT NULL THEN {
@@ -522,7 +529,7 @@ export function listDecisionsWithContext(
             d.user_id AS user_id,
             d.description AS description,
             d.reasoning AS reasoning,
-            d.amount AS amount,
+            d.amount_minor / 100 AS amount,
             d.currency AS currency,
             d.decision_date AS decision_date,
             d.source AS source,
@@ -612,6 +619,7 @@ function extractNodeId(props: Record<string, unknown>): string {
       props.asset_id ??
       props.preference_id ??
       props.snapshot_id ??
+      props.event_id ??
       props.user_id ??
       ""
   );
@@ -620,6 +628,7 @@ function extractNodeId(props: Record<string, unknown>): string {
 function extractNodeLabel(props: Record<string, unknown>, fallback: string): string {
   return String(
     props.title ??
+      props.event_title ??
       props.description ??
       props.name ??
       props.symbol ??
@@ -635,18 +644,18 @@ export function getGraphForUser(conn: Connection, userId: string): GraphViewData
   const edges: GraphEdgeDTO[] = [];
   const edgeKeys = new Set<string>();
 
-  const addEdge = (source: string, target: string, type: string) => {
+  const addEdge = (source: string, target: string, type: string, properties: Record<string, unknown> = {}) => {
     const key = `${source}->${type}->${target}`;
     if (!edgeKeys.has(key)) {
       edgeKeys.add(key);
-      edges.push({ source, target, type });
+      edges.push({ source, target, type, properties });
     }
   };
 
   // User -> primary nodes
   const res = conn.query(
     `MATCH (u:User {user_id: $userId})-[r]->(n)
-     RETURN u.user_id AS uid, u.name AS uname, type(r) AS relType, labels(n) AS nLabels, properties(n) AS nProps`,
+     RETURN u.user_id AS uid, u.name AS uname, properties(u) AS uProps, type(r) AS relType, properties(r) AS rProps, labels(n) AS nLabels, properties(n) AS nProps`,
     { userId }
   );
 
@@ -657,7 +666,7 @@ export function getGraphForUser(conn: Connection, userId: string): GraphViewData
         id: uid,
         label: String(row.uname ?? uid),
         type: "User",
-        properties: { user_id: uid, name: row.uname },
+        properties: (row.uProps ?? { user_id: uid, name: row.uname }) as Record<string, unknown>,
       });
     }
 
@@ -676,13 +685,45 @@ export function getGraphForUser(conn: Connection, userId: string): GraphViewData
       });
     }
 
-    addEdge(uid, targetId, String(row.relType));
+    addEdge(uid, targetId, String(row.relType), (row.rProps ?? {}) as Record<string, unknown>);
+  }
+
+  // Goal-scoped preferences make it possible to explain different risk choices
+  // for separate goals without treating the investor as having one global risk level.
+  const preferenceGoalRows = conn.query(
+    `MATCH (u:User {user_id: $userId})-[:HAS_PREFERENCE]->(p:Preference)-[r:APPLIES_TO]->(g:Goal)<-[:HAS_GOAL]-(u)
+     RETURN properties(p) AS pProps, properties(g) AS gProps, properties(r) AS rProps`,
+    { userId },
+  );
+  for (const row of preferenceGoalRows.rows) {
+    const preference = (row.pProps ?? {}) as Record<string, unknown>;
+    const goal = (row.gProps ?? {}) as Record<string, unknown>;
+    const preferenceId = extractNodeId(preference);
+    const goalId = extractNodeId(goal);
+    if (!preferenceId || !goalId) continue;
+    if (!nodesMap.has(preferenceId)) {
+      nodesMap.set(preferenceId, {
+        id: preferenceId,
+        label: extractNodeLabel(preference, preferenceId),
+        type: "Preference",
+        properties: preference,
+      });
+    }
+    if (!nodesMap.has(goalId)) {
+      nodesMap.set(goalId, {
+        id: goalId,
+        label: extractNodeLabel(goal, goalId),
+        type: "Goal",
+        properties: goal,
+      });
+    }
+    addEdge(preferenceId, goalId, "APPLIES_TO", (row.rProps ?? {}) as Record<string, unknown>);
   }
 
   // Decision -> Goal / Asset / Preference / Evidence / Decision
   const dRes = conn.query(
     `MATCH (u:User {user_id: $userId})-[:MADE_DECISION]->(d:Decision)-[r]->(m)
-     RETURN d.decision_id AS did, type(r) AS relType, labels(m) AS mLabels, properties(m) AS mProps`,
+     RETURN d.decision_id AS did, type(r) AS relType, properties(r) AS rProps, labels(m) AS mLabels, properties(m) AS mProps`,
     { userId }
   );
 
@@ -703,13 +744,24 @@ export function getGraphForUser(conn: Connection, userId: string): GraphViewData
       });
     }
 
-    addEdge(did, targetId, String(row.relType));
+    addEdge(did, targetId, String(row.relType), (row.rProps ?? {}) as Record<string, unknown>);
   }
 
   // Asset -> OBSERVED_IN -> PortfolioSnapshot
+  const snapshotTotals = new Map<string, number>();
+  const totalRows = conn.query(
+    `MATCH (s:PortfolioSnapshot {user_id: $userId})
+     OPTIONAL MATCH (:Asset)-[obs:OBSERVED_IN]->(s)
+     RETURN s.snapshot_id AS sid, sum(obs.value_minor) AS totalMinor`,
+    { userId },
+  );
+  for (const row of totalRows.rows) snapshotTotals.set(String(row.sid), Number(row.totalMinor ?? 0));
   const sRes = conn.query(
-    `MATCH (a:Asset)-[r:OBSERVED_IN]->(s:PortfolioSnapshot)<-[:HAS_SNAPSHOT]-(u:User {user_id: $userId})
-     RETURN properties(a) AS aProps, labels(a) AS aLabels, s.snapshot_id AS sid`,
+    `MATCH (s:PortfolioSnapshot {user_id: $userId})
+     WITH s ORDER BY s.snapshot_date DESC LIMIT 252
+     OPTIONAL MATCH (a:Asset)-[r:OBSERVED_IN]->(s)
+     RETURN properties(a) AS aProps, labels(a) AS aLabels,
+            properties(s) AS sProps, s.snapshot_id AS sid, properties(r) AS rProps`,
     { userId }
   );
 
@@ -718,7 +770,20 @@ export function getGraphForUser(conn: Connection, userId: string): GraphViewData
     const labels = (row.aLabels ?? []) as string[];
     const assetId = extractNodeId(props);
     const sid = String(row.sid);
-    if (!assetId || !sid) continue;
+    if (!sid) continue;
+    const snapshotProps = {
+      ...((row.sProps ?? {}) as Record<string, unknown>),
+      total_value: Number(snapshotTotals.get(sid) ?? 0) / 100,
+    };
+    if (!nodesMap.has(sid)) {
+      nodesMap.set(sid, {
+        id: sid,
+        label: String(snapshotProps.snapshot_date ?? "Portfolio snapshot"),
+        type: "PortfolioSnapshot",
+        properties: snapshotProps,
+      });
+    }
+    if (!assetId) continue;
 
     if (!nodesMap.has(assetId)) {
       nodesMap.set(assetId, {
@@ -729,7 +794,63 @@ export function getGraphForUser(conn: Connection, userId: string): GraphViewData
       });
     }
 
-    addEdge(assetId, sid, "OBSERVED_IN");
+    addEdge(assetId, sid, "OBSERVED_IN", (row.rProps ?? {}) as Record<string, unknown>);
+  }
+
+
+  // User -> lived timeline events and their directly connected graph entities.
+  const eventRows = conn.query(
+    `MATCH (u:User {user_id: $userId})-[r]->(e:PortfolioEvent)
+     RETURN u.user_id AS uid, u.name AS uname, properties(u) AS uProps, type(r) AS relType, properties(r) AS rProps,
+            properties(e) AS eProps` ,
+    { userId },
+  );
+  for (const row of eventRows.rows) {
+    const props = (row.eProps ?? {}) as Record<string, unknown>;
+    const eventId = extractNodeId(props);
+    if (!eventId) continue;
+    if (!nodesMap.has(eventId)) {
+      nodesMap.set(eventId, {
+        id: eventId,
+        label: String(props.title ?? eventId),
+        type: "PortfolioEvent",
+        properties: props,
+      });
+    }
+    const userId = String(row.uid);
+    if (!nodesMap.has(userId)) {
+      nodesMap.set(userId, {
+        id: userId,
+        label: String(row.uname ?? userId),
+        type: "User",
+        properties: (row.uProps ?? { user_id: userId, name: row.uname }) as Record<string, unknown>,
+      });
+    }
+    addEdge(userId, eventId, String(row.relType), (row.rProps ?? {}) as Record<string, unknown>);
+  }
+
+  const eventEdges = conn.query(
+    `MATCH (u:User {user_id: $userId})-[:EXPERIENCED]->(e:PortfolioEvent)-[r]->(n)
+     RETURN e.event_id AS eventId, type(r) AS relType, properties(r) AS rProps,
+            labels(n) AS nLabels, properties(n) AS nProps`,
+    { userId },
+  );
+  for (const row of eventEdges.rows) {
+    const props = (row.nProps ?? {}) as Record<string, unknown>;
+    const labels = (row.nLabels ?? []) as string[];
+    const nodeType = (labels[0] ?? "Goal") as GraphNodeDTO["type"];
+    const targetId = extractNodeId(props);
+    const eventId = String(row.eventId ?? "");
+    if (!eventId || !targetId) continue;
+    if (!nodesMap.has(targetId)) {
+      nodesMap.set(targetId, {
+        id: targetId,
+        label: extractNodeLabel(props, targetId),
+        type: nodeType,
+        properties: props,
+      });
+    }
+    addEdge(eventId, targetId, String(row.relType), (row.rProps ?? {}) as Record<string, unknown>);
   }
 
   return {
@@ -751,8 +872,8 @@ export function getGoalImpactGraph(
   const res = conn.query(
     `MATCH (u:User {user_id: $userId})-[:HAS_GOAL]->(g:Goal)
      OPTIONAL MATCH (u)-[:MADE_DECISION]->(d:Decision)-[:MOTIVATED_BY]->(g)
-     OPTIONAL MATCH (d)-[:INVESTED_IN]->(a:Asset)
-     OPTIONAL MATCH (newer:Decision)-[:SUPERSEDES]->(d)
+     OPTIONAL MATCH (d)-[:INVOLVES]->(a:Asset)
+     OPTIONAL MATCH (newer:Decision)-[:REVISES]->(d)
      RETURN g.goal_id AS goal_id,
             g.title AS goal_title,
             g.target_amount AS target_amount,
@@ -761,7 +882,7 @@ export function getGoalImpactGraph(
             d.decision_id AS decision_id,
             d.description AS description,
             d.reasoning AS reasoning,
-            d.amount AS amount,
+            d.amount_minor / 100 AS amount,
             d.currency AS currency,
             d.decision_date AS decision_date,
             d.confirmation_status AS confirmation_status,
@@ -840,10 +961,10 @@ export function getDecisionEvolutionChain(
   userId: string
 ): DecisionEvolutionLink[] {
   const res = conn.query(
-    `MATCH (u:User {user_id: $userId})-[:MADE_DECISION]->(newer:Decision)-[:SUPERSEDES]->(older:Decision)
+    `MATCH (u:User {user_id: $userId})-[:MADE_DECISION]->(newer:Decision)-[:REVISES]->(older:Decision)
      OPTIONAL MATCH (newer)-[:MOTIVATED_BY]->(g:Goal)
-     OPTIONAL MATCH (newer)-[:INVESTED_IN]->(na:Asset)
-     OPTIONAL MATCH (older)-[:INVESTED_IN]->(oa:Asset)
+     OPTIONAL MATCH (newer)-[:INVOLVES]->(na:Asset)
+     OPTIONAL MATCH (older)-[:INVOLVES]->(oa:Asset)
      RETURN newer.decision_id AS newer_decision_id,
             newer.description AS newer_description,
             newer.reasoning AS newer_reasoning,
@@ -936,7 +1057,7 @@ export function getAssetTimeline(
   assetFilter?: string
 ): AssetTimelineResult[] {
   const decRes = conn.query(
-    `MATCH (u:User {user_id: $userId})-[:MADE_DECISION]->(d:Decision)-[:INVESTED_IN]->(a:Asset)
+    `MATCH (u:User {user_id: $userId})-[:MADE_DECISION]->(d:Decision)-[:INVOLVES]->(a:Asset)
      OPTIONAL MATCH (d)-[:MOTIVATED_BY]->(g:Goal)
      RETURN a.asset_id AS asset_id,
             a.symbol AS symbol,
@@ -945,7 +1066,7 @@ export function getAssetTimeline(
             d.decision_id AS decision_id,
             d.description AS description,
             d.reasoning AS reasoning,
-            d.amount AS amount,
+            d.amount_minor / 100 AS amount,
             d.decision_date AS decision_date,
             g.title AS goal_title
      ORDER BY d.decision_date ASC`,
@@ -953,16 +1074,17 @@ export function getAssetTimeline(
   );
 
   const snapRes = conn.query(
-    `MATCH (u:User {user_id: $userId})-[:HAS_SNAPSHOT]->(s:PortfolioSnapshot)<-[obs:OBSERVED_IN]-(a:Asset)
+    `MATCH (s:PortfolioSnapshot {user_id: $userId})<-[obs:OBSERVED_IN]-(a:Asset)
+     OPTIONAL MATCH (:Asset)-[allObs:OBSERVED_IN]->(s)
+     WITH s, a, obs, sum(allObs.value_minor) AS total_value_minor
      RETURN a.asset_id AS asset_id,
             a.symbol AS symbol,
             a.name AS name,
             a.asset_type AS asset_type,
             s.snapshot_id AS snapshot_id,
             s.snapshot_date AS snapshot_date,
-            s.total_value AS total_value,
-            obs.value AS asset_value,
-            obs.allocation_pct AS allocation_pct
+            total_value_minor AS total_value_minor,
+            obs.value_minor AS asset_value_minor
      ORDER BY s.snapshot_date ASC`,
     { userId }
   );
@@ -1011,14 +1133,15 @@ export function getAssetTimeline(
   }
 
   for (const row of snapRes.rows) {
+    const snapshotTotal = Number(row.total_value_minor ?? 0);
     const entry = ensureAsset(row);
     if (!entry) continue;
     entry.snapshots.push({
       snapshot_id: String(row.snapshot_id),
       snapshot_date: String(row.snapshot_date),
-      value: Number(row.asset_value ?? 0),
-      allocation_pct: Number(row.allocation_pct ?? 0),
-      total_portfolio_value: Number(row.total_value ?? 0),
+      value: Number(row.asset_value_minor ?? 0) / 100,
+      allocation_pct: snapshotTotal ? (Number(row.asset_value_minor ?? 0) / snapshotTotal) * 100 : 0,
+      total_portfolio_value: snapshotTotal / 100,
     });
   }
 

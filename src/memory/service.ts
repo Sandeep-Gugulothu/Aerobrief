@@ -32,7 +32,7 @@ import {
   validatePreferenceViaCpp,
 } from "./cpp-bridge";
 
-export const DEFAULT_USER_ID = "alex-1";
+export const DEFAULT_USER_ID = "sandeep-1";
 
 export function resolveUserId(raw?: string | null): string {
   const cleaned = (raw ?? "").trim();

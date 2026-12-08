@@ -1,0 +1,1 @@
+export const LAST_APP_ACTIVITY_MIN_INTERVAL_MS = 60_000;

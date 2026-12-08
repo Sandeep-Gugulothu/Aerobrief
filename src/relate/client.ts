@@ -8,7 +8,7 @@ function resolveStorePath(): string {
   const configured = process.env.RELATE_STORE_PATH || DEFAULT_STORE_PATH;
   const resolved = path.resolve(/*turbopackIgnore: true*/ process.cwd(), configured);
 
-  // On Vercel serverless, the deployment bundle is read-only; copy seed store to /tmp
+  // On Vercel serverless, the deployment bundle is read-only; open a writable copy in /tmp.
   if (process.env.VERCEL === "1") {
     const tmpPath = path.join("/tmp", path.basename(resolved));
     if (!fs.existsSync(tmpPath) && fs.existsSync(resolved)) {

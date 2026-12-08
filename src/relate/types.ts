@@ -142,7 +142,7 @@ export interface DecisionWithContext {
 export interface GraphNodeDTO {
   id: string;
   label: string;
-  type: "User" | "Goal" | "Decision" | "Asset" | "Evidence" | "Preference" | "PortfolioSnapshot";
+  type: "User" | "Goal" | "Decision" | "Asset" | "Evidence" | "Preference" | "PortfolioSnapshot" | "PortfolioEvent";
   properties: Record<string, unknown>;
 }
 
@@ -150,6 +150,7 @@ export interface GraphEdgeDTO {
   source: string;
   target: string;
   type: string;
+  properties?: Record<string, unknown>;
 }
 
 export interface GraphViewData {
