@@ -229,6 +229,7 @@ describe("AeroBrief Relate repository & persistence", () => {
       source: "test",
       asset_observations: [
         { asset_id: "asset-liquid", value: 180000, allocation_pct: 90 },
+        { asset_id: "asset-gold", value: 20000, allocation_pct: 10 },
       ],
     });
 
