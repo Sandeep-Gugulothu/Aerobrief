@@ -4,6 +4,26 @@ All notable changes, architectural decisions, and verification milestones for **
 
 ---
 
+## 2026-12-08 — Dashboard and portfolio journey
+
+### Commits
+- `feat: add AeroBrief dashboard foundations and shared UI` — added the app shell, shared components, dashboard styling, and deployment setup.
+- `feat: add Relate-backed portfolio journey and graph explorer` — added the dashboard pages, portfolio records timeline, graph views, and Relate retrieval paths.
+
+## 2026-12-09 — Relate documentation and clean starting point
+
+### Commits
+- `docs: clarify Relate model and deployment limits` — documented the graph model, storage choice, and Vercel limitations.
+- `chore: archive old graph and remove mock seeding` — preserved the previous Sandeep graph separately and removed the mock seeding script.
+- `chore: start with an empty Relate store` — reset the active store to zero nodes and zero relationships so the journey can be rebuilt from the beginning.
+
+### Current Relate store
+- The active `relate-store/aerobrief.rl` is a new empty database with zero nodes and zero relationships, ready for a portfolio journey to be added from its beginning.
+- The earlier Sandeep sample graph is preserved at `relate-store/aerobrief-sandeep-archive.rl` and is not the app's active store.
+- Portfolio screens read the active Relate store; they do not seed or fall back to portfolio mock values.
+
+---
+
 ## [0.2.0] — 2026-12-07 — Backend, C++17 Engine & Multi-Hop Relate Graph
 
 ### Added
