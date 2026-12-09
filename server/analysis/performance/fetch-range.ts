@@ -3,6 +3,7 @@ import type { PerformanceRangeData } from "./types";
 export async function fetchPortfolioPerformanceRange(
   _args?: unknown
 ): Promise<PerformanceRangeData> {
+  void _args;
   return {
     isAvailable: true,
     history: [

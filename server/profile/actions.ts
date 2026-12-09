@@ -35,17 +35,21 @@ export async function fetchProfile(): Promise<{
 }
 
 export async function updateProfile(_input?: unknown) {
+  void _input;
   return { success: true, message: "" };
 }
 
 export async function updateAISettings(_input?: unknown) {
+  void _input;
   return { success: true, message: "" };
 }
 
 export async function touchLastAppActivity(_userId?: string) {
+  void _userId;
   return { success: true, lastAppActivityAt: new Date().toISOString() };
 }
 
 export async function syncProfileTimeZone(_tz?: string) {
+  void _tz;
   return { success: true, changed: false };
 }

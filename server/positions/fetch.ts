@@ -3,5 +3,7 @@ export async function fetchPositions() {
 }
 
 export async function fetchSinglePosition(_id?: string, _opts?: unknown) {
+  void _id;
+  void _opts;
   return { name: "Position" };
 }

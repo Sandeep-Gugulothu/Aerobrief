@@ -210,10 +210,13 @@ function SidebarProvider({
   // ≤1279px) keeps its desktop-open state above 767px, and the sync effect
   // deliberately reopens it as a sheet at those widths.
   React.useEffect(() => {
-    if (window.matchMedia(MOBILE_MEDIA_QUERY).matches) {
-      _setOpenLeft(false);
-      _setOpenRight(false);
-    }
+    const frame = window.requestAnimationFrame(() => {
+      if (window.matchMedia(MOBILE_MEDIA_QUERY).matches) {
+        _setOpenLeft(false);
+        _setOpenRight(false);
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, []);
 
   const resizableNormalized = React.useMemo(

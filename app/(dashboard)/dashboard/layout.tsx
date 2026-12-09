@@ -1,5 +1,4 @@
 import { cookies } from "next/headers";
-import { cacheLife } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { SidebarInset, SidebarProvider } from "@/components/ui/custom/sidebar";

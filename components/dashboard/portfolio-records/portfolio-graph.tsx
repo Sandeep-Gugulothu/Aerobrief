@@ -466,6 +466,7 @@ function DailyTimeline({
   const scroller = useRef<HTMLDivElement>(null);
   const clickedDate = useRef<string | null>(null);
   const [zoom, setZoom] = useState(1);
+  const [viewportWidth, setViewportWidth] = useState(900);
   const [focusedId, setFocusedId] = useState(selected.snapshotId);
   const nodesById = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph.nodes]);
   const snapshotsByDate = useMemo(() => new Map(graph.nodes
@@ -484,7 +485,17 @@ function DailyTimeline({
     return result;
   }, [graph.nodes]);
   const selectedIndex = snapshots.findIndex((item) => item.date === selected.date);
-  const sidePadding = Math.max(40, (scroller.current?.clientWidth ?? 900) / 2 - 65 * zoom);
+  const sidePadding = Math.max(40, viewportWidth / 2 - 65 * zoom);
+
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setViewportWidth(entry.contentRect.width);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const element = scroller.current;
@@ -502,11 +513,8 @@ function DailyTimeline({
     setFocusedId(focusedEventId ?? snapshotsByDate.get(selected.date)?.id ?? selected.snapshotId);
   }, [selected.date, selected.snapshotId, snapshotsByDate, focusedEventId]);
 
-  useEffect(() => {
-    if (view === "asset" && activeAssetId) setFocusedId(activeAssetId);
-  }, [view, activeAssetId]);
-
-  const focusedNode = nodesById.get(focusedId) ?? snapshotsByDate.get(selected.date);
+  const effectiveFocusedId = view === "asset" && activeAssetId ? activeAssetId : focusedId;
+  const focusedNode = nodesById.get(effectiveFocusedId) ?? snapshotsByDate.get(selected.date);
   const connected = focusedNode ? graph.edges.filter((edge) =>
     (edge.source === focusedNode.id || edge.target === focusedNode.id) && edge.type !== "FOLLOWED_BY" && edge.type !== "NEXT_DAY",
   ) : [];

@@ -213,7 +213,10 @@ export function RelateGraphExplorer({ graph }: { graph: GraphViewData }) {
   const root = graph.nodes.find((node) => node.type === "User");
   const focus = focusId ? nodesById.get(focusId) : undefined;
   const selectedGroup = focusId?.startsWith("group:") ? groups.find((group) => group.id === focusId) : undefined;
-  const directEdges = focus ? graph.edges.filter((edge) => edge.source === focus.id || edge.target === focus.id) : [];
+  const directEdges = useMemo(
+    () => focus ? graph.edges.filter((edge) => edge.source === focus.id || edge.target === focus.id) : [],
+    [focus, graph.edges],
+  );
 
   const scene = useMemo(() => {
     const placed: PlacedNode[] = [];
@@ -244,7 +247,6 @@ export function RelateGraphExplorer({ graph }: { graph: GraphViewData }) {
         const sorted = [...members].sort((a, b) => dateFor(a).localeCompare(dateFor(b)));
         const worldWidth = Math.max(WIDTH, sorted.length * 42 + 100);
         sorted.forEach((node, index) => placed.push({ ...node, graphNode: node, x: 55 + index * 42, y: HEIGHT / 2 }));
-        const memberIds = new Set(members.map((node) => node.id));
         return { nodes: placed, edges, width: worldWidth };
       }
 

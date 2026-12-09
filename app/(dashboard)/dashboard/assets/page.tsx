@@ -4,14 +4,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { getRelateConnection } from "@/src/relate/client";
 import { DEFAULT_USER_ID } from "@/src/memory/service";
 
-interface AssetRow {
-  assetId: string;
-  symbol: string;
-  name: string;
-  type: string;
-  value: number;
-}
-
 const currencyFormat = new Intl.NumberFormat("en-IN", {
   style: "currency",
   currency: "INR",
