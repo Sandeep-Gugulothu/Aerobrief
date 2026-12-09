@@ -771,7 +771,7 @@ export function getGraphForUser(conn: Connection, userId: string): GraphViewData
     const assetId = extractNodeId(props);
     const sid = String(row.sid);
     if (!sid) continue;
-    const snapshotProps = {
+    const snapshotProps: Record<string, unknown> = {
       ...((row.sProps ?? {}) as Record<string, unknown>),
       total_value: Number(snapshotTotals.get(sid) ?? 0) / 100,
     };

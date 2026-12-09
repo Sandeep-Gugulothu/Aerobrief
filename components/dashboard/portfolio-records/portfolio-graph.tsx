@@ -289,7 +289,7 @@ function PreferenceConnections({
                 const evidence = graph.edges.filter((edge) => edge.source === decision.id && edge.type === "SUPPORTED_BY")
                   .map((edge) => nodesById.get(edge.target)).filter((node): node is GraphNode => Boolean(node));
                 return <div key={decision.id} className="rounded-lg border p-3">
-                  <div className="text-xs text-muted-foreground">{property(decision, "decision_date")}</div>
+                  <div className="text-xs text-muted-foreground">{String(property(decision, "decision_date") ?? "")}</div>
                   <div className="mt-1 text-sm font-medium">{fullNodeLabel(decision)}</div>
                   <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
                     {linkedAssets.map((asset) => <span key={asset.id} className="rounded-full bg-muted/50 px-2 py-1">Asset: {fullNodeLabel(asset)}</span>)}
@@ -783,7 +783,7 @@ export function PortfolioGraph({
               >
                 {visibleDecisionNodes.slice().reverse().map((decision) => (
                   <option key={decision.id} value={decision.id}>
-                    {property(decision, "decision_date")} · {shortText(property(decision, "description"), 54)}
+                    {String(property(decision, "decision_date") ?? "")} · {shortText(property(decision, "description"), 54)}
                   </option>
                 ))}
               </select>
