@@ -210,8 +210,8 @@ function GoalConnections({
             <CardDescription>{String(property(goal, "description") ?? "")}</CardDescription>
             <div className="mt-2 flex flex-wrap gap-2 text-xs">
               <span className="rounded-full border px-2.5 py-1">Status: {String(property(goal, "status") ?? "unknown")}</span>
-              <span className="rounded-full border px-2.5 py-1">Target: {money(Number(property(goal, "target_amount") ?? 0))}</span>
-              <span className="rounded-full border px-2.5 py-1">By: {String(property(goal, "target_date") ?? "No date set")}</span>
+              <span className="rounded-full border px-2.5 py-1">Target: {property(goal, "target_amount") ? money(Number(property(goal, "target_amount"))) : "Not set"}</span>
+              <span className="rounded-full border px-2.5 py-1">By: {String(property(goal, "target_date") || "Not set")}</span>
             </div>
           </div>
           <Button type="button" variant="outline" size="sm" onClick={onClose}>Back to moment</Button>

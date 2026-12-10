@@ -19,7 +19,7 @@ When the user asks the AI advisor a question, AeroBrief traverses these connecte
 ## How It Uses Relate
 
 - **Mode:** Single file
-- **Why this mode:** Hackathon judges need to clone the repository, run the app, and inspect a persistent Relate store without running an external database server. A single-file `.rl` store (`relate-store/aerobrief.rl`) makes the graph portable, inspectable, and zero-setup.
+- **Why this mode:** Hackathon judges need to clone the repository, run the app, and inspect a persistent Relate store without running an external database server. A single-file `.rl` store (`relate-store/aerobrief-sandeep.rl`) makes the graph portable, inspectable, and zero-setup.
 - **What the graph models:**
   - `User -[:HAS_GOAL]-> Goal`
   - `User -[:MADE_DECISION]-> Decision`
@@ -66,15 +66,19 @@ AeroBrief works out of the box with its deterministic **C++17 fallback** (no API
 ## Where the Data Lives
 
 The persistent single-file Relate store lives at:
-`./relate-store/aerobrief.rl`
+`./relate-store/aerobrief-sandeep.rl`
 
-The active Relate store at `./relate-store/aerobrief.rl` is intentionally empty
-so the portfolio journey can be rebuilt from the beginning. The previous Sandeep
-demo graph is preserved separately at
-`./relate-store/aerobrief-sandeep-archive.rl`; the app does not open that archive.
-The app reads only the active store and does not seed or substitute portfolio
-values in application code. A connected store with no snapshots shows no
-portfolio data; a store that cannot be opened shows a Relate connection error.
+This inspectable hackathon scenario belongs to Sandeep and covers 252 dated
+portfolio snapshots from 2025-12-10 through 2026-12-10. It records the rental
+property purchase dated 2022-08-15, then opens the tracked year with that
+previously owned property share and land. It records goals, dated risk
+preferences, savings and rental-income events, investments, and partial sales.
+Research questions and summaries are connected to the decisions they informed;
+the earlier property purchase has no invented research attached. All portfolio
+values are illustrative mock data stored in Relate; the single-user demo uses
+the `sandeep-1` user ID and does not seed or substitute values at runtime.
+Rebuild the dedicated demo store with
+`node scripts/seed-sandeep-portfolio.mjs`.
 
 ## Documentation
 

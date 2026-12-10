@@ -11,6 +11,7 @@ import { TimeZoneAutoSync } from "@/components/dashboard/layout/time-zone-sync";
 
 import { DashboardDataProvider } from "@/components/dashboard/providers/dashboard-data-provider";
 import { DashboardDialogsProvider } from "@/components/dashboard/providers/dashboard-dialogs-provider";
+import { DashboardContentFrame } from "@/components/dashboard/layout/dashboard-content-frame";
 import { PrivacyModeProvider } from "@/components/dashboard/providers/privacy-mode-provider";
 import { NetWorthModeProvider } from "@/components/dashboard/net-worth-mode/net-worth-mode-provider";
 
@@ -18,6 +19,7 @@ import { fetchDashboardData } from "@/server/dashboard/fetch-dashboard-data";
 import { fetchProfile } from "@/server/profile/actions";
 import { TIME_ZONE_MODES } from "@/lib/date/time-zone";
 import { getRelateConnection } from "@/src/relate/client";
+import { getUserFinancialProfile } from "@/src/relate/repository";
 import { DEFAULT_USER_ID } from "@/src/memory/service";
 import {
   NET_WORTH_MODE_COOKIE_NAME,
@@ -30,6 +32,7 @@ export default async function Layout({
   children: React.ReactNode;
 }) {
   const cookieStore = await cookies();
+  const currentUserId = DEFAULT_USER_ID;
 
   // Left sidebar state
   const leftSidebarCookie =
@@ -58,20 +61,26 @@ export default async function Layout({
   if (!gateProfile.onboarding_completed_at) redirect("/onboarding");
 
   const conn = getRelateConnection();
+  const userRow = conn.query(
+    `MATCH (u:User {user_id: $userId}) RETURN u.name AS name LIMIT 1`,
+    { userId: currentUserId },
+  ).rows[0];
+  const username = String(userRow?.name ?? "there");
+  const financialProfile = getUserFinancialProfile(conn, currentUserId);
   const latest = conn.query(
       `MATCH (s:PortfolioSnapshot {user_id: $userId})
        WITH s ORDER BY s.snapshot_date DESC LIMIT 1
        OPTIONAL MATCH (:Asset)-[obs:OBSERVED_IN]->(s)
        RETURN sum(obs.value_minor) AS total_value_minor
        `,
-      { userId: DEFAULT_USER_ID },
+      { userId: currentUserId },
     ).rows[0];
   const relateNetWorth = Number(latest?.total_value_minor ?? 0) / 100;
 
   const dashboardData = {
     profile: {
-      user_id: DEFAULT_USER_ID,
-      username: "Sandeep",
+      user_id: currentUserId,
+      username,
       display_currency: "INR",
       time_zone: "Asia/Kolkata",
       time_zone_mode: TIME_ZONE_MODES.MANUAL,
@@ -84,7 +93,7 @@ export default async function Layout({
       weekly_recap: false,
       marketing_emails: false,
     },
-    financialProfile: null,
+    financialProfile,
     netWorth: relateNetWorth,
     hasActivePositions: relateNetWorth > 0,
     stalePositions: [],
@@ -112,7 +121,7 @@ export default async function Layout({
                 {/* Main content */}
                 <SidebarInset className="min-w-0">
                   <Header />
-                  <div className="@container/dashboard mx-auto flex w-full max-w-7xl flex-1 flex-col p-4 pt-2">
+                  <DashboardContentFrame>
                     <DashboardActivityTracker
                       userId={profile.user_id}
                       lastAppActivityAt={profile.last_app_activity_at}
@@ -121,7 +130,7 @@ export default async function Layout({
                       <TimeZoneAutoSync currentTimeZone={profile.time_zone} />
                     )}
                     {children}
-                  </div>
+                  </DashboardContentFrame>
                 </SidebarInset>
 
                 {/* Right sidebar */}

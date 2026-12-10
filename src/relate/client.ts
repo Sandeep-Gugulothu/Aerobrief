@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Database, type Connection } from "@relate/relate";
 
-const DEFAULT_STORE_PATH = "./relate-store/aerobrief.rl";
+const DEFAULT_STORE_PATH = "./relate-store/aerobrief-sandeep.rl";
 
 function resolveStorePath(): string {
   const configured = process.env.RELATE_STORE_PATH || DEFAULT_STORE_PATH;

@@ -9,10 +9,12 @@ import { NetWorthAreaChart } from "@/components/dashboard/charts/net-worth";
 import { NewsWidget } from "@/components/dashboard/news/widget";
 import { ProjectedIncomeWidget } from "@/components/dashboard/charts/projected-income/widget";
 import { PortfolioRecordsWidget } from "@/components/dashboard/portfolio-records/widget";
+import { GuidedStart } from "@/components/dashboard/onboarding/guided-start";
 import { NetWorthModeToggle } from "@/components/dashboard/net-worth-mode/net-worth-mode-toggle";
 import type { CivilDateKey } from "@/lib/date/date-utils";
 import { getRelateConnection } from "@/src/relate/client";
-import { DEFAULT_USER_ID } from "@/src/memory/service";
+import { getServerUserId } from "@/src/memory/server-user";
+import { getGraphForUser } from "@/src/relate/repository";
 
 interface PortfolioDashboardData {
   currency: string;
@@ -24,7 +26,7 @@ interface PortfolioDashboardData {
   snapshotCount: number;
 }
 
-async function getPortfolioDashboardData(): Promise<PortfolioDashboardData> {
+async function getPortfolioDashboardData(userId: string): Promise<PortfolioDashboardData> {
   const conn = getRelateConnection();
   const result = conn.query(
     `MATCH (s:PortfolioSnapshot {user_id: $userId})
@@ -36,7 +38,7 @@ async function getPortfolioDashboardData(): Promise<PortfolioDashboardData> {
               a.name AS asset_name,
               obs.value_minor AS asset_value_minor
        ORDER BY s.snapshot_date ASC`,
-    { userId: DEFAULT_USER_ID },
+    { userId },
   );
 
   const snapshots = new Map<string, {
@@ -63,8 +65,10 @@ async function getPortfolioDashboardData(): Promise<PortfolioDashboardData> {
         ? "Equity ETFs"
         : type === "crypto"
           ? "Crypto"
-          : type.includes("real_estate") || type === "reit"
+          : type.includes("real_estate") || type === "reit" || type === "land"
             ? "Real Estate (REIT + physical)"
+            : type === "business"
+              ? "Business ownership"
             : type.includes("gold")
               ? "Gold (ETF + physical)"
               : type.includes("debt")
@@ -116,8 +120,8 @@ async function getPortfolioDashboardData(): Promise<PortfolioDashboardData> {
   };
 }
 
-function GreetingsWrapper() {
-  return <Greetings username="Sandeep" />;
+function GreetingsWrapper({ username }: { username: string }) {
+  return <Greetings username={username} />;
 }
 
 function NetWorthChartWrapper({ data }: { data: PortfolioDashboardData }) {
@@ -175,13 +179,36 @@ async function DashboardPageContent() {
   // Relate is a synchronous embedded database. Wait for the request before
   // reading it so the page does not reuse a prerendered portfolio snapshot.
   await connection();
-  const portfolio = await getPortfolioDashboardData();
+  const userId = await getServerUserId();
+  const conn = getRelateConnection();
+  const user = conn.query(
+    `MATCH (u:User {user_id: $userId}) RETURN u.name AS name LIMIT 1`,
+    { userId },
+  ).rows[0];
+  const userName = String(user?.name ?? "there");
+  const portfolio = await getPortfolioDashboardData(userId);
   if (portfolio.snapshotCount === 0) {
+    const graph = getGraphForUser(conn, userId);
+    const savedNodes = graph.nodes.filter((node) => ["Goal", "Asset", "Preference", "PlanningNote", "Decision"].includes(node.type));
+    const goals = graph.nodes.filter((node) => node.type === "Goal").map((node) => ({ id: node.id, title: node.label }));
+    const records = savedNodes.map((node) => {
+      const p = node.properties;
+      const kind = node.type === "PlanningNote" ? "Idea to revisit" : node.type === "Preference" ? "Investing preference" : node.type === "Asset" ? "Asset you’re tracking" : node.type;
+      const detail = node.type === "Goal"
+        ? [p.target_amount ? `Target ₹${Number(p.target_amount).toLocaleString("en-IN")}` : "Target not set", p.target_date ? `Target date ${String(p.target_date)}` : "Date not set"].join(" · ")
+        : node.type === "Asset" ? String(p.asset_type ?? "Asset")
+          : node.type === "Preference" ? String(p.description || p.value || "")
+            : node.type === "PlanningNote" ? String(p.content ?? "")
+              : String(p.reasoning ?? "");
+      return { id: node.id, kind, title: node.label, detail };
+    });
     return (
-      <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold">Portfolio</h1>
-        <p className="text-muted-foreground">No portfolio snapshots are stored in Relate yet.</p>
-      </div>
+      <GuidedStart
+        today={new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })}
+        records={records}
+        userName={userName === "there" ? "" : userName}
+        goals={goals}
+      />
     );
   }
   return (
@@ -191,7 +218,7 @@ async function DashboardPageContent() {
           <Suspense
             fallback={<h1 className="text-2xl font-semibold">Welcome Back</h1>}
           >
-            <GreetingsWrapper />
+            <GreetingsWrapper username={userName} />
           </Suspense>
           <p className="text-muted-foreground">Here&apos;s your summary</p>
         </div>

@@ -11,18 +11,20 @@ import {
   type ReactNode,
 } from "react";
 
-import type {
-  EmailPreferences,
-  FinancialProfile,
-  Profile,
-} from "@/types/global.types";
+import type { EmailPreferences, Profile } from "@/types/global.types";
 import type { MarketDataStatus } from "@/server/positions/stale";
 
 export type DashboardDataValue = {
   profile: Profile;
   emailPreferences: EmailPreferences;
   email: string;
-  financialProfile: FinancialProfile | null;
+  financialProfile: {
+    age_band: string | null;
+    income_amount_minor: number | null;
+    income_currency: string | null;
+    risk_preference: string | null;
+    financial_about: string | null;
+  } | null;
   netWorth: number;
   /** Whether the user has at least one non-archived position. */
   hasActivePositions: boolean;

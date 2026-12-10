@@ -6,8 +6,9 @@ export interface GoalNode {
   user_id: string;
   title: string;
   description: string;
-  target_amount: number;
-  target_date: string;
+  target_amount: number | null;
+  target_date: string | null;
+  horizon_years?: number | null;
   status: GoalStatus;
   created_at: string;
   updated_at: string;
@@ -142,7 +143,7 @@ export interface DecisionWithContext {
 export interface GraphNodeDTO {
   id: string;
   label: string;
-  type: "User" | "Goal" | "Decision" | "Asset" | "Evidence" | "Preference" | "PortfolioSnapshot" | "PortfolioEvent";
+  type: "User" | "Goal" | "Decision" | "Asset" | "Evidence" | "Preference" | "PortfolioSnapshot" | "PortfolioEvent" | "PlanningNote";
   properties: Record<string, unknown>;
 }
 

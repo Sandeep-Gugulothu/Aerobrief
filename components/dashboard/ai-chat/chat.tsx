@@ -17,7 +17,7 @@ import {
 } from "@/components/ai-elements/conversation";
 import type { PromptInputMessage } from "@/components/ai-elements/prompt-input";
 import { usePromptInputController } from "@/components/ai-elements/prompt-input";
-import { FoliofoxIcon } from "@/components/ui/logos/foliofox-icon";
+import { Logo } from "@/components/ui/logos/logo";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
 import {
   AI_CHAT_CONVERSATION_CAP_FRIENDLY_MESSAGE,
@@ -450,12 +450,14 @@ export function Chat({
               <ConversationEmptyState
                 className="p-4"
                 icon={
-                  <FoliofoxIcon
+                  <Logo
                     width={64}
+                    height={64}
+                    iconOnly
                     className="text-muted-foreground/25"
                   />
                 }
-                title="Foliofox AI Advisor"
+                title="AeroVest AI Advisor"
                 description="Type a message below to start a conversation"
               />
             ) : (

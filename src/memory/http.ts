@@ -1,11 +1,18 @@
 import { NextResponse } from "next/server";
-import { resolveUserId, ValidationError } from "./service";
+import { DEFAULT_USER_ID, resolveUserId, ValidationError } from "./service";
+
+export const USER_ID_COOKIE = "aerobrief_user_id";
+
+export function getUserIdFromCookieHeader(cookieHeader?: string | null): string | null {
+  const value = cookieHeader?.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${USER_ID_COOKIE}=`))?.slice(USER_ID_COOKIE.length + 1);
+  if (!value) return null;
+  try { return resolveUserId(decodeURIComponent(value)); } catch { return null; }
+}
 
 export function getUserIdFromRequest(req: Request, bodyUserId?: string): string {
-  const headerUserId = req.headers.get("x-user-id");
-  const url = new URL(req.url);
-  const queryUserId = url.searchParams.get("user_id");
-  return resolveUserId(bodyUserId ?? headerUserId ?? queryUserId);
+  void req;
+  void bodyUserId;
+  return DEFAULT_USER_ID;
 }
 
 export async function parseJsonBody<T>(req: Request): Promise<T> {

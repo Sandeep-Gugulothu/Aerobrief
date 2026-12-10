@@ -7,9 +7,9 @@
 1. **Project & Git Setup**
    - Initialize Git (`main` branch), configure Next.js + TypeScript + Tailwind, and add MIT `LICENSE`.
 2. **Relate Adapter & Graph Schema (`src/relate/`)**
-   - Singleton Relate database manager opening `relate-store/aerobrief.rl` (with `db.checkpoint()` on writes).
+   - Singleton Relate database manager opening `relate-store/aerobrief-sandeep.rl` (with `db.checkpoint()` on writes).
    - Parameterized Cypher repository for `User`, `Goal`, `Decision`, `Asset`, `Preference`, `PortfolioSnapshot`, `Evidence`.
-   - Synthetic seed script (`scripts/seed.ts`) to populate `relate-store/aerobrief.rl` for judges.
+   - Reproducible seed script (`scripts/seed-sandeep-portfolio.mjs`) to populate the inspectable Relate store for judges.
 3. **Memory & Retrieval Domain (`src/memory/`, `src/ai/`, `cpp/`)**
    - C++20 Context Engine (`cpp/`) for scoring and ranking connected memories (`Decision` + `Goal` + `Asset` + `Evidence`).
    - Idempotent create/read/update/delete operations (`MERGE` + ownership checks).
@@ -31,7 +31,7 @@
 ## Phase 2: Polish, Validation & Submission Readiness
 
 1. **Automated Tests (`tests/`):** Unit + Relate persistence + API edge-case tests.
-2. **Judge Reproducibility:** Clean `README.md` following the organizer template, `.env.example`, and verified `relate-store/aerobrief.rl`.
+2. **Judge Reproducibility:** Clean `README.md` following the organizer template, `.env.example`, and verified `relate-store/aerobrief-sandeep.rl`.
 3. **Demo & Devpost:** 1–2 minute screen-share video, `relate` + `relate-neo4j-hackathon` GitHub topics, and Devpost submission.
 
 ## Phase 3: Future Integration (Post-Hackathon)

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ArrowLeftRight,
+  Flag,
   GitBranch,
   Home,
   MessageCircle,
@@ -41,6 +42,7 @@ const menuGroups: MenuGroup[] = [
     items: [
       { title: "Home", url: "/dashboard", icon: Home },
       { title: "Assets", url: "/dashboard/assets", icon: TrendingUp },
+      { title: "Goals", url: "/dashboard/goals", icon: Flag },
       {
         title: "Portfolio Records",
         url: "/dashboard/portfolio-records",

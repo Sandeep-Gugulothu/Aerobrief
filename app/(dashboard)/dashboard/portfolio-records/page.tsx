@@ -3,9 +3,12 @@ import { connection } from "next/server";
 
 import { PortfolioGraph } from "@/components/dashboard/portfolio-records/portfolio-graph";
 import { Skeleton } from "@/components/ui/custom/skeleton";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import Link from "next/link";
 import { getGraphForUser } from "@/src/relate/repository";
 import { getRelateConnection } from "@/src/relate/client";
-import { DEFAULT_USER_ID } from "@/src/memory/service";
+import { getServerUserId } from "@/src/memory/server-user";
 
 interface SnapshotRecord {
   snapshotId: string;
@@ -21,7 +24,7 @@ interface SnapshotRecord {
   }>;
 }
 
-async function getPortfolioRecords() {
+async function getPortfolioRecords(userId: string) {
   const conn = getRelateConnection();
   const rows = conn.query(
     `MATCH (s:PortfolioSnapshot {user_id: $userId})
@@ -35,7 +38,7 @@ async function getPortfolioRecords() {
             a.asset_type AS asset_type,
             obs.value_minor AS asset_value_minor
      ORDER BY s.snapshot_date ASC`,
-    { userId: DEFAULT_USER_ID },
+    { userId },
   ).rows;
 
   const byId = new Map<string, SnapshotRecord>();
@@ -65,7 +68,7 @@ async function getPortfolioRecords() {
   }
 
   const snapshots = [...byId.values()].sort((a, b) => a.date.localeCompare(b.date));
-  const graph = getGraphForUser(conn, DEFAULT_USER_ID);
+  const graph = getGraphForUser(conn, userId);
 
   return { snapshots, graph };
 }
@@ -80,7 +83,27 @@ export default function PortfolioRecordsPage() {
 
 async function PortfolioRecordsContent() {
   await connection();
-  const data = await getPortfolioRecords();
+  const data = await getPortfolioRecords(await getServerUserId());
+
+  if (!data.snapshots.length) {
+    return (
+      <main className="flex flex-col gap-5">
+        <div>
+          <h1 className="text-2xl font-semibold">Portfolio Records</h1>
+          <p className="text-muted-foreground mt-1">Your saved goals, preferences, and notes live in Relate.</p>
+        </div>
+        <Card className="max-w-2xl">
+          <CardHeader>
+            <CardTitle>Start tracking an asset to see its history here</CardTitle>
+          </CardHeader>
+          <CardContent className="gap-4">
+            <p className="text-sm text-muted-foreground">There’s no asset value recorded yet, so there’s no portfolio timeline to display. Your saved starting points are still available on the dashboard.</p>
+            <Button asChild><Link href="/dashboard">Back to your starting point</Link></Button>
+          </CardContent>
+        </Card>
+      </main>
+    );
+  }
 
   return (
     <main className="flex flex-col gap-5">

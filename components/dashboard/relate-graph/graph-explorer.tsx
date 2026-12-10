@@ -1,344 +1,404 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import type { GraphViewData, GraphNodeDTO, GraphEdgeDTO } from "@/src/relate/types";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import cytoscape, { type Core, type ElementDefinition } from "cytoscape";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Focus, Search, Share2, X } from "lucide-react";
 
-const colors: Record<string, string> = {
-  User: "#34d399",
-  Group: "#e2e8f0",
-  PortfolioSnapshot: "#10b981",
-  PortfolioEvent: "#22d3ee",
-  Decision: "#c084fc",
-  Asset: "#60a5fa",
-  Goal: "#fbbf24",
-  Preference: "#fb7185",
-  Evidence: "#94a3b8",
+import { cn } from "@/lib/utils";
+import type { GraphEdgeDTO, GraphNodeDTO, GraphViewData } from "@/src/relate/types";
+
+const TYPE_COLORS: Record<GraphNodeDTO["type"], string> = {
+  User: "#3c7898",
+  Goal: "#e7bd59",
+  Decision: "#a77ad4",
+  Asset: "#5796d1",
+  Evidence: "#9aa5b1",
+  Preference: "#db7188",
+  PortfolioSnapshot: "#52aa8c",
+  PortfolioEvent: "#3ca9b4",
+  PlanningNote: "#8d9ab0",
 };
 
-const groups = [
-  { id: "group:Asset", label: "Assets", type: "Asset", description: "Owned investments and property" },
-  { id: "group:Decision", label: "Decisions", type: "Decision", description: "Investment choices and rationale" },
-  { id: "group:PortfolioEvent", label: "Flow", type: "PortfolioEvent", description: "Research, goals, actions, and reviews" },
-  { id: "group:PortfolioSnapshot", label: "Portfolio snapshots", type: "PortfolioSnapshot", description: "Daily values connected over time" },
-] as const;
+const NODE_TYPES = Object.keys(TYPE_COLORS) as GraphNodeDTO["type"][];
 
-type ViewNode = {
-  id: string;
-  label: string;
-  type: string;
-  properties: Record<string, unknown>;
-  graphNode?: GraphNodeDTO;
-  groupType?: string;
-};
-type PlacedNode = ViewNode & { x: number; y: number };
-const WIDTH = 1120;
-const HEIGHT = 690;
-
-function nodeName(node: GraphNodeDTO) {
-  const properties = node.properties;
-  return String(properties.name ?? properties.title ?? properties.description ?? properties.symbol ?? properties.category ?? node.label);
+function nodeTitle(node: GraphNodeDTO) {
+  const p = node.properties;
+  return String(
+    p.name ?? p.title ?? p.symbol ?? p.description ?? p.category ??
+    p.snapshot_date ?? p.decision_date ?? p.event_date ?? node.label,
+  );
 }
 
-function dateFor(node: GraphNodeDTO) {
-  const date = node.properties.snapshot_date ?? node.properties.event_date ?? node.properties.decision_date ?? node.properties.date;
-  return date ? String(date).slice(0, 10) : "";
+function propertyText(value: unknown) {
+  if (value == null || typeof value === "object") return null;
+  const text = String(value).trim();
+  return text ? text : null;
 }
 
-function shortDate(value: string) {
-  if (!value) return "";
-  const date = new Date(`${value}T00:00:00Z`);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+function nodeSearchText(node: GraphNodeDTO) {
+  return [nodeTitle(node), node.type, node.id, ...Object.values(node.properties).map(propertyText)]
+    .filter(Boolean).join(" ").toLowerCase();
 }
 
-function shortLabel(value: string, limit = 34) {
-  return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
-}
-
-function nodeMark(node: PlacedNode) {
-  if (node.type === "User") return "YOU";
-  if (node.type === "Group") return node.label === "Portfolio snapshots" ? "₹" : node.label.slice(0, 1).toUpperCase();
-  if (node.type === "Asset") return String(node.graphNode?.properties.symbol ?? node.label).slice(0, 4).toUpperCase();
-  if (node.type === "PortfolioSnapshot") return "₹";
-  return node.type.slice(0, 1).toUpperCase();
-}
-
-function ConnectedGraph({
-  nodes,
-  edges,
-  worldWidth,
-  onSelect,
-}: {
-  nodes: PlacedNode[];
-  edges: GraphEdgeDTO[];
-  worldWidth: number;
-  onSelect: (node: ViewNode) => void;
-}) {
-  const boardRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; y: number; startX: number; startY: number; moved: boolean } | null>(null);
-  const pressedNodeId = useRef<string | null>(null);
-  const [camera, setCamera] = useState({ x: Math.max(0, worldWidth - WIDTH), y: 0, width: WIDTH, height: HEIGHT });
-  const [hoveredEdge, setHoveredEdge] = useState<number | null>(null);
-  const nodesById = new Map(nodes.map((node) => [node.id, node]));
-  const edgesToDraw = edges.filter((edge) => nodesById.has(edge.source) && nodesById.has(edge.target));
-  const zoom = Math.round((WIDTH / camera.width) * 100);
-  const zoomAt = (factor: number, point = { x: camera.x + camera.width / 2, y: camera.y + camera.height / 2 }) => {
-    const width = Math.max(WIDTH / 3, Math.min(Math.max(WIDTH * 2.5, worldWidth), camera.width * factor));
-    const height = width * (HEIGHT / WIDTH);
-    const ratio = width / camera.width;
-    setCamera({ x: point.x - (point.x - camera.x) * ratio, y: point.y - (point.y - camera.y) * ratio, width, height });
-  };
-  useEffect(() => {
-    const board = boardRef.current;
-    const svg = board?.querySelector("svg");
-    if (!board || !svg) return;
-    const handleWheel = (event: globalThis.WheelEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
-      const rect = svg.getBoundingClientRect();
-      if (event.ctrlKey || event.metaKey) {
-        const normalizedX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-        const normalizedY = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-        const factor = Math.exp(event.deltaY * 0.001);
-        setCamera((current) => {
-          const width = Math.max(WIDTH / 3, Math.min(Math.max(WIDTH * 2.5, worldWidth), current.width * factor));
-          const height = width * (HEIGHT / WIDTH);
-          const worldX = current.x + normalizedX * current.width;
-          const worldY = current.y + normalizedY * current.height;
-          return { x: worldX - normalizedX * width, y: worldY - normalizedY * height, width, height };
-        });
-        return;
+function makeElements(graph: GraphViewData): ElementDefinition[] {
+  const grouped = new Map<GraphNodeDTO["type"], GraphNodeDTO[]>();
+  for (const node of graph.nodes) {
+    const group = grouped.get(node.type) ?? [];
+    group.push(node);
+    grouped.set(node.type, group);
+  }
+  const snapshots = (grouped.get("PortfolioSnapshot") ?? [])
+    .sort((a, b) => String(a.properties.snapshot_date ?? a.id).localeCompare(String(b.properties.snapshot_date ?? b.id)));
+  const snapshotIndex = new Map(snapshots.map((node, index) => [node.id, index]));
+  const positionFor = (node: GraphNodeDTO, index: number) => {
+    const columns = Math.max(1, (grouped.get(node.type) ?? [node]).length);
+    const centered = (index - (columns - 1) / 2);
+    switch (node.type) {
+      case "User": return { x: 0, y: -400 };
+      case "Goal": return { x: -455 + centered * 165, y: -220 };
+      case "Asset": return { x: 270 + (index % 5) * 130, y: -220 + Math.floor(index / 5) * 120 };
+      case "Preference": return { x: -650 + index * 145, y: 0 };
+      case "Evidence": return { x: -320 + (index % 6) * 125, y: 80 + Math.floor(index / 6) * 52 };
+      case "Decision": return { x: -450 + (index % 5) * 225, y: 220 + Math.floor(index / 5) * 105 };
+      case "PortfolioEvent": return { x: -500 + (index % 10) * 111, y: 550 + Math.floor(index / 10) * 50 };
+      case "PlanningNote": return { x: 0, y: 100 };
+      case "PortfolioSnapshot": {
+        const snapshot = snapshotIndex.get(node.id) ?? 0;
+        return { x: ((snapshot % 20) - 9.5) * 32, y: 900 + Math.floor(snapshot / 20) * 32 };
       }
-      const deltaX = event.shiftKey ? event.deltaY : event.deltaX;
-      const deltaY = event.shiftKey ? 0 : event.deltaY;
-      setCamera((current) => ({
-        ...current,
-        x: current.x + (deltaX / rect.width) * current.width,
-        y: current.y + (deltaY / rect.height) * current.height,
-      }));
-    };
-    board.addEventListener("wheel", handleWheel, { passive: false });
-    return () => board.removeEventListener("wheel", handleWheel);
-  }, [worldWidth]);
-  const handlePanStart = (event: PointerEvent<SVGSVGElement>) => {
-    event.preventDefault();
-    const target = event.target;
-    pressedNodeId.current = target instanceof Element
-      ? target.closest<SVGGElement>("[data-relate-node]")?.dataset.relateNode ?? null
-      : null;
-    drag.current = { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, moved: false };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-  const handlePanMove = (event: PointerEvent<SVGSVGElement>) => {
-    const current = drag.current;
-    if (!current || !(event.buttons & 1)) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const dx = event.clientX - current.x;
-    const dy = event.clientY - current.y;
-    if (Math.hypot(event.clientX - current.startX, event.clientY - current.startY) > 4) current.moved = true;
-    current.x = event.clientX;
-    current.y = event.clientY;
-    if (current.moved) setCamera((value) => ({ ...value, x: value.x - (dx / rect.width) * value.width, y: value.y - (dy / rect.height) * value.height }));
-  };
-  const handlePanEnd = (selectNode: boolean) => {
-    const didMove = drag.current?.moved ?? false;
-    const nodeId = pressedNodeId.current;
-    drag.current = null;
-    pressedNodeId.current = null;
-    if (selectNode && !didMove && nodeId) {
-      const node = nodesById.get(nodeId);
-      if (node) onSelect(node);
     }
   };
-  return (
-    <div ref={boardRef} className="relative overflow-hidden rounded-xl bg-[#fbfaf7]">
-    <div className="absolute top-3 right-3 z-10 flex items-center gap-1 rounded-lg border border-slate-200 bg-white/95 p-1 text-slate-800 shadow-sm">
-      <button type="button" aria-label="Zoom out" onClick={() => zoomAt(1.2)} className="size-8 rounded text-base hover:bg-slate-100">−</button>
-      <span className="min-w-11 text-center text-[11px] tabular-nums text-slate-500">{zoom}%</span>
-      <button type="button" aria-label="Zoom in" onClick={() => zoomAt(0.82)} className="size-8 rounded text-base hover:bg-slate-100">+</button>
-      <button type="button" onClick={() => { const height = worldWidth * HEIGHT / WIDTH; setCamera({ x: 0, y: (HEIGHT - height) / 2, width: worldWidth, height }); }} className="rounded px-2 py-1.5 text-[11px] text-slate-600 hover:bg-slate-100">Fit all</button>
-    </div>
-    <div className="absolute bottom-3 left-3 z-10 rounded-md bg-white/90 px-2.5 py-1.5 text-[11px] text-slate-500 shadow-sm">Drag or wheel to pan · Ctrl+wheel to zoom · click a node to open</div>
-    <svg viewBox={`${camera.x} ${camera.y} ${camera.width} ${camera.height}`} onPointerDown={handlePanStart} onPointerMove={handlePanMove} onPointerUp={() => handlePanEnd(true)} onPointerCancel={() => handlePanEnd(false)} className="h-[min(72vh,780px)] min-h-[460px] w-full touch-none cursor-grab active:cursor-grabbing select-none" style={{ userSelect: "none", WebkitUserSelect: "none" }} role="group" aria-label="Interactive connected graph">
-      <defs>
-        <pattern id="board-dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.15" fill="#cbd5e1" /></pattern>
-        <marker id="relate-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8" /></marker>
-      </defs>
-      <rect x={camera.x} y={camera.y} width={camera.width} height={camera.height} fill="#fbfaf7" />
-      <rect x={camera.x} y={camera.y} width={camera.width} height={camera.height} fill="url(#board-dots)" />
-      {edgesToDraw.map((edge, index) => {
-        const source = nodesById.get(edge.source)!;
-        const target = nodesById.get(edge.target)!;
-        const dx = target.x - source.x;
-        const dy = target.y - source.y;
-        const length = Math.max(1, Math.hypot(dx, dy));
-        const offset = 34;
-        const x1 = source.x + (dx / length) * offset;
-        const y1 = source.y + (dy / length) * offset;
-        const x2 = target.x - (dx / length) * offset;
-        const y2 = target.y - (dy / length) * offset;
-        const midX = (x1 + x2) / 2;
-        const midY = (y1 + y2) / 2;
-        return <g key={`${edge.source}-${edge.type}-${edge.target}-${index}`}>
-          <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="transparent" strokeWidth="18" onMouseEnter={() => setHoveredEdge(index)} onMouseLeave={() => setHoveredEdge(null)} />
-          <line x1={x1} y1={y1} x2={x2} y2={y2} onMouseEnter={() => setHoveredEdge(index)} onMouseLeave={() => setHoveredEdge(null)} stroke={edge.type === "BROWSE" ? "#cbd5e1" : hoveredEdge === index ? "#334155" : "#a8b3c2"} strokeDasharray={edge.type === "BROWSE" ? "5 6" : undefined} strokeOpacity={hoveredEdge === index ? ".95" : ".58"} strokeWidth={hoveredEdge === index ? "2.2" : "1.4"} markerEnd="url(#relate-arrow)" />
-          {hoveredEdge === index ? <g pointerEvents="none"><rect x={midX - 56} y={midY - 18} width="112" height="26" rx="7" fill="#1e293b" /><text x={midX} y={midY} textAnchor="middle" fill="#fff" fontSize="10" fontFamily="ui-monospace, monospace">{edge.type}</text></g> : null}
-        </g>;
-      })}
-      {nodes.map((node) => {
-        const color = colors[node.type] ?? "#cbd5e1";
-        const radius = node.type === "User" ? 37 : node.type === "Group" ? 32 : node.type === "PortfolioSnapshot" ? 13 : 25;
-        const rawSubtitle = node.groupType ? node.properties.description : node.graphNode ? dateFor(node.graphNode) : "";
-        const subtitle = node.type === "PortfolioSnapshot" ? shortDate(String(rawSubtitle)) : rawSubtitle;
-        const title = node.graphNode ? nodeName(node.graphNode) : node.label;
-        const textLabel = node.type === "User" ? "Investor" : node.type === "Group" ? node.label : shortLabel(title, 18);
-        return <g key={node.id} data-relate-node={node.id} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(node); } }} tabIndex={0} role="button" aria-label={`${node.type}: ${title}`} className="cursor-pointer outline-none">
-          <title>{node.type === "User" ? String(node.properties.name ?? node.label) : `${node.type}: ${title}`}</title>
-          <circle cx={node.x} cy={node.y} r={radius + 6} fill={color} opacity=".14" className="transition-opacity hover:opacity-35" />
-          <circle cx={node.x} cy={node.y} r={radius} fill="#fff" stroke={color} strokeWidth="2.2" />
-          <text x={node.x} y={node.y + 4} textAnchor="middle" fill="#334155" fontSize={node.type === "User" || node.type === "Group" ? 10 : 9} fontWeight="700">{nodeMark(node)}</text>
-          {node.type !== "PortfolioSnapshot" ? <text x={node.x} y={node.y + radius + 18} textAnchor="middle" fill="#334155" fontSize="11" fontWeight="600">{shortLabel(textLabel, 24)}</text> : null}
-          {subtitle ? <text x={node.x} y={node.y + radius + (node.type === "PortfolioSnapshot" ? 17 : 33)} textAnchor="middle" fill="#64748b" fontSize="9">{shortLabel(String(subtitle), 28)}</text> : null}
-        </g>;
-      })}
-    </svg>
-    </div>
-  );
+  const nodes: ElementDefinition[] = graph.nodes.map((node, index) => {
+    const indexInType = (grouped.get(node.type) ?? []).findIndex((item) => item.id === node.id);
+    const title = nodeTitle(node);
+    const label = node.type === "PortfolioSnapshot" ? "" : title.length > 19 ? `${title.slice(0, 18)}…` : title;
+    return {
+      group: "nodes",
+      data: {
+        id: node.id, title, label, type: node.type, color: TYPE_COLORS[node.type],
+        snapshotDate: node.type === "PortfolioSnapshot" ? String(node.properties.snapshot_date ?? "") : "",
+      },
+      position: positionFor(node, indexInType >= 0 ? indexInType : index),
+    };
+  });
+  const ids = new Set(graph.nodes.map((node) => node.id));
+  const edges: ElementDefinition[] = graph.edges
+    .filter((edge) => ids.has(edge.source) && ids.has(edge.target))
+    .map((edge, index) => ({
+      group: "edges",
+      data: {
+        id: `edge-${index}-${edge.source}-${edge.target}`,
+        source: edge.source,
+        target: edge.target,
+        type: edge.type,
+        properties: edge.properties ?? {},
+      },
+    }));
+  return [...nodes, ...edges];
+}
+
+function relationshipLabel(edge: GraphEdgeDTO) {
+  return `${edge.source} ${edge.type} ${edge.target}`;
 }
 
 export function RelateGraphExplorer({ graph }: { graph: GraphViewData }) {
-  const [focusId, setFocusId] = useState<string | null>(null);
-  const [history, setHistory] = useState<string[]>([]);
-  const nodesById = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph.nodes]);
-  const root = graph.nodes.find((node) => node.type === "User");
-  const focus = focusId ? nodesById.get(focusId) : undefined;
-  const selectedGroup = focusId?.startsWith("group:") ? groups.find((group) => group.id === focusId) : undefined;
-  const directEdges = useMemo(
-    () => focus ? graph.edges.filter((edge) => edge.source === focus.id || edge.target === focus.id) : [],
-    [focus, graph.edges],
+  const containerRef = useRef<HTMLDivElement>(null);
+  const cyRef = useRef<Core | null>(null);
+  const initialPositionsRef = useRef<Map<string, { x: number; y: number }>>(new Map());
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [selectedSnapshotDate, setSelectedSnapshotDate] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [visibleTypes, setVisibleTypes] = useState<Set<string>>(
+    () => new Set(NODE_TYPES.filter((type) => type !== "PortfolioSnapshot")),
   );
+  const [ready, setReady] = useState(false);
 
-  const scene = useMemo(() => {
-    const placed: PlacedNode[] = [];
-    const edges: GraphEdgeDTO[] = [];
-    if (!root) return { nodes: placed, edges, width: WIDTH };
-    if (!focusId) {
-      placed.push({ ...root, graphNode: root, x: WIDTH / 2, y: HEIGHT / 2 });
-      return { nodes: placed, edges, width: WIDTH };
-    }
-    if (focus?.type === "User") {
-      placed.push({ ...focus, graphNode: focus, x: WIDTH / 2, y: HEIGHT / 2 });
-      const positions = [
-        { x: WIDTH / 2 - 300, y: HEIGHT / 2 - 130 },
-        { x: WIDTH / 2 + 300, y: HEIGHT / 2 - 130 },
-        { x: WIDTH / 2 - 300, y: HEIGHT / 2 + 130 },
-        { x: WIDTH / 2 + 300, y: HEIGHT / 2 + 130 },
-      ];
-      groups.forEach((group, index) => {
-        const count = graph.nodes.filter((node) => node.type === group.type).length;
-        placed.push({ id: group.id, label: group.label, type: "Group", groupType: group.type, properties: { description: `${count} ${group.label.toLowerCase()}` }, ...positions[index] });
-        edges.push({ source: focus.id, target: group.id, type: "BROWSE" });
-      });
-      return { nodes: placed, edges, width: WIDTH };
-    }
-    if (selectedGroup) {
-      const members = graph.nodes.filter((node) => node.type === selectedGroup.type);
-      if (selectedGroup.type === "PortfolioSnapshot") {
-        const sorted = [...members].sort((a, b) => dateFor(a).localeCompare(dateFor(b)));
-        const worldWidth = Math.max(WIDTH, sorted.length * 42 + 100);
-        sorted.forEach((node, index) => placed.push({ ...node, graphNode: node, x: 55 + index * 42, y: HEIGHT / 2 }));
-        return { nodes: placed, edges, width: worldWidth };
-      }
+  const nodesById = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph.nodes]);
+  const edgesById = useMemo(() => new Map(graph.edges.map((edge, i) => [`edge-${i}-${edge.source}-${edge.target}`, edge])), [graph.edges]);
+  const elements = useMemo(() => makeElements(graph), [graph]);
+  const snapshotDates = useMemo(() => Array.from(new Set(
+    graph.nodes
+      .filter((node) => node.type === "PortfolioSnapshot")
+      .map((node) => String(node.properties.snapshot_date ?? ""))
+      .filter(Boolean),
+  )).sort(), [graph.nodes]);
+  const visibleNodeIds = useMemo(() => new Set(graph.nodes.filter((node) => (
+    node.type === "PortfolioSnapshot"
+      ? selectedSnapshotDate !== null && String(node.properties.snapshot_date ?? "") === selectedSnapshotDate
+      : visibleTypes.has(node.type)
+  )).map((node) => node.id)), [graph.nodes, selectedSnapshotDate, visibleTypes]);
+  const visibleConnectionCount = graph.edges.filter((edge) => visibleNodeIds.has(edge.source) && visibleNodeIds.has(edge.target)).length;
+  const selectedNode = selectedNodeId ? nodesById.get(selectedNodeId) : undefined;
+  const selectedEdge = selectedEdgeId ? edgesById.get(selectedEdgeId) : undefined;
+  const searchMatches = query.trim()
+    ? graph.nodes.filter((node) => nodeSearchText(node).includes(query.trim().toLowerCase())).slice(0, 8)
+    : [];
 
-      const memberIds = new Set(members.map((node) => node.id));
-      const columns = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(members.length * 1.35))));
-      const rows = Math.ceil(members.length / columns);
-      members.forEach((node, index) => {
-        const row = Math.floor(index / columns);
-        const column = index % columns;
-        const inRow = Math.min(columns, members.length - row * columns);
-        const x = WIDTH / 2 + (column - (inRow - 1) / 2) * 245;
-        const y = rows === 1 ? HEIGHT / 2 - 15 : 135 + row * (420 / (rows - 1));
-        placed.push({ ...node, graphNode: node, x, y });
-      });
-      edges.push(...graph.edges.filter((edge) => memberIds.has(edge.source) && memberIds.has(edge.target)));
-      return { nodes: placed, edges, width: WIDTH };
-    }
-    if (focus) {
-      let visualEdges = directEdges;
-      if (focus.type === "Asset") {
-        const observations = directEdges.filter((edge) => edge.type === "OBSERVED_IN");
-        const latest = observations.reduce<GraphEdgeDTO | undefined>((best, edge) => {
-          const candidateDate = dateFor(nodesById.get(edge.target)!);
-          return !best || candidateDate > dateFor(nodesById.get(best.target)!) ? edge : best;
-        }, undefined);
-        visualEdges = directEdges.filter((edge) => edge.type !== "OBSERVED_IN" || edge === latest);
-      }
-      const visualNeighborIds = [...new Set(visualEdges.map((edge) => edge.source === focus.id ? edge.target : edge.source))]
-        .filter((id) => nodesById.get(id)?.type !== "User");
-      const visualNeighbors = visualNeighborIds.map((id) => nodesById.get(id)).filter((node): node is GraphNodeDTO => node !== undefined);
-      const neighborhood = [focus, ...visualNeighbors];
-      const center = { x: WIDTH / 2, y: HEIGHT / 2 };
-      const neighborsOnly = neighborhood.filter((node) => node.id !== focus.id);
-      placed.push({ ...focus, graphNode: focus, ...center });
-      neighborsOnly.forEach((node, index) => {
-        const angle = (Math.PI * 2 * index) / Math.max(1, neighborsOnly.length) - Math.PI / 2;
-        placed.push({ ...node, graphNode: node, x: center.x + Math.cos(angle) * 280, y: center.y + Math.sin(angle) * 235 });
-      });
-      const visibleIds = new Set(neighborhood.map((node) => node.id));
-      edges.push(...visualEdges.filter((edge) => visibleIds.has(edge.source) && visibleIds.has(edge.target)));
-    }
-    return { nodes: placed, edges, width: WIDTH };
-  }, [root, focusId, focus, selectedGroup, directEdges, graph.nodes, graph.edges, nodesById]);
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const cy = cytoscape({
+      container: containerRef.current,
+      elements,
+      minZoom: 0.12,
+      maxZoom: 3,
+      boxSelectionEnabled: false,
+      autoungrabify: false,
+      style: [
+        { selector: "node", style: {
+          label: "data(label)", color: "#26333d", "font-size": "11px", "font-family": "Arial, sans-serif",
+          "text-wrap": "ellipsis", "text-max-width": "66px", "text-valign": "center", "text-halign": "center",
+          "text-outline-color": "#ffffff", "text-outline-width": 2, "background-color": "data(color)",
+          width: 58, height: 58, shape: "ellipse", "border-width": 1.5, "border-color": "#ffffff", "border-opacity": 0.9,
+          "overlay-opacity": 0, "z-index": 2,
+        } },
+        { selector: 'node[type = "User"]', style: { width: 76, height: 76, shape: "ellipse", "font-size": "13px", "font-weight": 700, color: "#ffffff", "text-outline-width": 2, "border-width": 3, "border-color": "#ffffff" } },
+        { selector: 'node[type = "PortfolioSnapshot"]', style: { label: "", width: 9, height: 9, shape: "ellipse", "background-color": "data(color)", "border-width": 0 } },
+        { selector: 'node[type = "Goal"]', style: { width: 96, height: 96, "font-size": "12px", "font-weight": 700 } },
+        { selector: 'node[type = "Asset"]', style: { width: 88, height: 88, "font-size": "11px", "font-weight": 700 } },
+        { selector: 'node[type = "Preference"]', style: { width: 76, height: 76 } },
+        { selector: 'node[type = "Decision"]', style: { width: 88, height: 46, shape: "round-rectangle", "font-weight": 600 } },
+        { selector: 'node[type = "Evidence"]', style: { width: 76, height: 38, shape: "round-rectangle", "font-size": "9px" } },
+        { selector: 'node[type = "PortfolioEvent"]', style: { width: 62, height: 30, shape: "round-rectangle", "font-size": "8px", "text-max-width": "54px" } },
+        { selector: "edge", style: {
+          width: 1, "line-color": "#89939c", "line-opacity": 0.16, "curve-style": "haystack", "haystack-radius": 0.5,
+          "target-arrow-shape": "triangle", "target-arrow-color": "#999999", "arrow-scale": 0.55,
+          "source-arrow-shape": "none", label: "", "font-size": "8px", color: "#444444", "text-background-color": "#f4f4f4",
+          "text-background-opacity": 0.94, "text-background-padding": "2px", "text-rotation": "autorotate", "z-index": 1,
+        } },
+        { selector: "edge:selected", style: { label: "data(type)", width: 2.4, "line-opacity": 0.95, "target-arrow-color": "#555555", color: "#222222", "font-size": "9px", "z-index": 8 } },
+        { selector: ".dimmed", style: { opacity: 0.12 } },
+        { selector: ".highlighted", style: { opacity: 1, "z-index": 10 } },
+        { selector: "node.highlighted", style: { "border-color": "#8bb0d0", "border-width": 4 } },
+        { selector: "edge.highlighted", style: { width: 2, "line-opacity": 0.82, "target-arrow-color": "#555555" } },
+        { selector: ".search-match", style: { "border-color": "#8bb0d0", "border-width": 4 } },
+      ],
+      layout: { name: "preset", fit: true, padding: 76 },
+    });
+    cyRef.current = cy;
+    initialPositionsRef.current = new Map(elements
+      .filter((element) => element.group === "nodes" && element.data.id && element.position)
+      .map((element) => [String(element.data.id), element.position as { x: number; y: number }]));
+    cy.nodes('[type = "PortfolioSnapshot"]').style("display", "none");
+    cy.fit(cy.elements(":visible"), 76);
+    setReady(true);
 
-  const selectedProperties = focus?.properties;
-  const navigate = (id: string) => {
-    if (focusId && focusId !== id && nodesById.get(focusId)?.type !== "User") setHistory((current) => [...current, focusId]);
-    setFocusId(id);
+    cy.on("tap", (event) => {
+      if (event.target !== cy) return;
+      cy.elements().removeClass("dimmed highlighted");
+      cy.nodes().unselect();
+      cy.edges().unselect();
+      setSelectedNodeId(null);
+      setSelectedEdgeId(null);
+    });
+    cy.on("tap", "node", (event) => {
+      const node = event.target;
+      const neighborhood = node.closedNeighborhood();
+      cy.elements().removeClass("highlighted dimmed").addClass("dimmed");
+      neighborhood.removeClass("dimmed").addClass("highlighted");
+      node.select();
+      setSelectedNodeId(node.id());
+      setSelectedEdgeId(null);
+    });
+    cy.on("tap", "edge", (event) => {
+      const edge = event.target;
+      cy.elements().removeClass("highlighted dimmed").addClass("dimmed");
+      edge.removeClass("dimmed").addClass("highlighted").select();
+      edge.source().removeClass("dimmed").addClass("highlighted");
+      edge.target().removeClass("dimmed").addClass("highlighted");
+      setSelectedEdgeId(edge.id());
+      setSelectedNodeId(null);
+    });
+    cy.on("mouseover", "edge", (event) => { event.target.style({ label: String(event.target.data("type")), "line-opacity": 0.78 }); });
+    cy.on("mouseout", "edge", (event) => {
+      if (!event.target.selected()) event.target.style({ label: "", "line-opacity": 0.19 });
+    });
+
+    const resizeObserver = new ResizeObserver(() => {
+      cy.resize();
+      if (cy.nodes().length && cy.zoom() === 1) cy.fit(cy.elements(":visible"), 76);
+    });
+    resizeObserver.observe(containerRef.current);
+    return () => {
+      resizeObserver.disconnect();
+      cy.destroy();
+      cyRef.current = null;
+      setReady(false);
+    };
+  }, [elements]);
+
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    const normalized = query.trim().toLowerCase();
+    cy.nodes().removeClass("search-match");
+    if (!normalized) return;
+    const match = graph.nodes.find((node) => nodeSearchText(node).includes(normalized));
+    if (!match) return;
+    const target = cy.getElementById(match.id);
+    target.addClass("search-match");
+  }, [query, graph.nodes]);
+
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    cy.nodes().forEach((node) => {
+      const type = String(node.data("type"));
+      const shouldShow = type === "PortfolioSnapshot"
+        ? selectedSnapshotDate !== null && String(node.data("snapshotDate")) === selectedSnapshotDate
+        : visibleTypes.has(type);
+      node.style("display", shouldShow ? "element" : "none");
+    });
+    if (selectedSnapshotDate) cy.fit(cy.elements(":visible"), 76);
+  }, [visibleTypes, selectedSnapshotDate]);
+
+  const focusNode = (id: string) => {
+    const cy = cyRef.current;
+    const node = cy?.getElementById(id);
+    if (!cy || !node?.length) return;
+    if (node.data("type") === "PortfolioSnapshot") {
+      setSelectedSnapshotDate(String(node.data("snapshotDate")));
+    }
+    setVisibleTypes((current) => new Set(current).add(String(node.data("type"))));
+    cy.nodes().removeClass("search-match");
+    cy.elements().removeClass("highlighted dimmed");
+    node.style("display", "element").addClass("search-match");
+    cy.animate({ center: { eles: node }, zoom: Math.max(cy.zoom(), 1.2) }, { duration: 420 });
+    setSelectedNodeId(id);
+    setSelectedEdgeId(null);
   };
-  const goTo = (id: string | null, path: string[]) => {
-    setHistory(path);
-    setFocusId(id);
+
+  const fitGraph = () => cyRef.current?.animate({ fit: { eles: cyRef.current.elements(":visible"), padding: 80 } }, { duration: 360 });
+  const zoomBy = (factor: number) => {
+    const cy = cyRef.current;
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!cy || !rect) return;
+    cy.zoom({ level: cy.zoom() * factor, renderedPosition: { x: rect.width / 2, y: rect.height / 2 } });
   };
-  const crumbLabel = (id: string) => groups.find((group) => group.id === id)?.label ?? nodesById.get(id)?.label ?? id;
+  const runLayout = () => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    cy.nodes().positions((node) => initialPositionsRef.current.get(node.id()) ?? node.position());
+    cy.fit(cy.elements(":visible"), 76);
+  };
+
+  const relatedEdges = selectedNode ? graph.edges.filter((edge) => edge.source === selectedNode.id || edge.target === selectedNode.id) : [];
+  const selectedEdgeProperties = selectedEdge?.properties ?? {};
 
   return (
-    <div className="flex flex-col gap-5">
-      <Card>
-        <CardContent className="flex flex-col gap-3">
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-[#fbfaf7]">
-            {scene.nodes.length ? <ConnectedGraph key={focusId ?? "root"} nodes={scene.nodes} edges={scene.edges} worldWidth={scene.width} onSelect={(node) => navigate(node.id)} /> : <div className="h-[460px]" />}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => goTo(null, [])} className="rounded-md border px-3 py-1.5 text-xs">Investor</button>
-            {history.map((id, index) => <span key={`${id}-${index}`} className="flex items-center gap-2 text-xs"><span className="text-muted-foreground">/</span><button type="button" onClick={() => goTo(id, history.slice(0, index))} className="text-muted-foreground hover:text-foreground">{crumbLabel(id)}</button></span>)}
-            {focus && focus.type !== "User" ? <span className="text-muted-foreground text-xs">/ {nodeName(focus)}</span> : null}
-            {selectedGroup ? <span className="text-muted-foreground text-xs">/ {selectedGroup.label}</span> : null}
-            {selectedGroup ? <span className="text-muted-foreground text-xs">Click a node to open only its direct connections.</span> : null}
-          </div>
-        </CardContent>
-      </Card>
+    <section className="relative flex min-h-0 flex-1 overflow-hidden bg-[#f4f4f4] text-[#252525]">
+      <div ref={containerRef} className="absolute inset-0 h-full w-full" style={{ width: "100%", height: "100%" }} aria-label="Interactive full Relate graph" />
 
-      {focus?.type === "User" ? (
-        <Card><CardHeader><CardTitle className="text-base">{String(focus.properties.name ?? focus.label)}</CardTitle><CardDescription>Choose a high-level part of this portfolio graph.</CardDescription></CardHeader></Card>
-      ) : null}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center gap-2 p-3">
+        <div className="pointer-events-auto flex min-w-0 flex-1 items-center gap-2">
+          <div className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-[#d6d6d6] bg-white/95 px-2.5 py-1.5 shadow-sm backdrop-blur">
+            <Share2 className="size-4 text-[#555555]" />
+            <span className="text-sm font-medium">Relate graph</span>
+            <span className="text-xs text-[#777777]">{visibleNodeIds.size} of {graph.nodes.length} nodes · {visibleConnectionCount} of {graph.edges.length} connections</span>
+          </div>
+          <div className="relative w-[min(15rem,24vw)] shrink-0">
+            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#777777]" />
+            <input
+              aria-label="Search graph"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => { if (event.key === "Enter" && searchMatches[0]) focusNode(searchMatches[0].id); }}
+              placeholder="Find an asset, decision, goal…"
+              className="h-9 w-full rounded-lg border border-[#d6d6d6] bg-white/95 pl-9 pr-3 text-sm text-[#252525] outline-none placeholder:text-[#888888] focus:border-[#777777]"
+            />
+            {query && searchMatches.length ? (
+              <div className="absolute left-0 right-0 top-11 z-20 overflow-hidden rounded-lg border border-[#d6d6d6] bg-white shadow-xl">
+                {searchMatches.map((node) => (
+                  <button key={node.id} type="button" onClick={() => focusNode(node.id)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-[#f0f0f0]">
+                    <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: TYPE_COLORS[node.type] }} />
+                    <span className="truncate">{nodeTitle(node)}</span><span className="ml-auto text-xs text-[#777777]">{node.type}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {NODE_TYPES.map((type) => {
+              const count = graph.nodes.filter((node) => node.type === type).length;
+              if (!count) return null;
+              if (type === "PortfolioSnapshot") return (
+                <label key={type} className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-[#d6d6d6] bg-white/95 px-2 text-[11px] text-[#252525]">
+                  <span className="size-2 rounded-full" style={{ backgroundColor: TYPE_COLORS[type] }} />
+                  <span>Snapshots {count}</span>
+                  <select
+                    aria-label="Show a portfolio snapshot date"
+                    value={selectedSnapshotDate ?? ""}
+                    onChange={(event) => setSelectedSnapshotDate(event.target.value || null)}
+                    className="max-w-32 bg-transparent text-[11px] outline-none"
+                  >
+                    <option value="">Choose a date</option>
+                    {snapshotDates.map((date) => <option key={date} value={date}>{date}</option>)}
+                  </select>
+                </label>
+              );
+              const active = visibleTypes.has(type);
+              return (
+                <button key={type} type="button" aria-pressed={active} onClick={() => setVisibleTypes((current) => {
+                  const next = new Set(current);
+                  if (next.has(type)) next.delete(type); else next.add(type);
+                  return next;
+                })} className={cn("inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-[11px] transition-opacity", active ? "border-[#d6d6d6] bg-white/95 text-[#252525]" : "border-[#e1e1e1] bg-white/60 text-[#999999]")}>
+                  <span className="size-2 rounded-full" style={{ backgroundColor: TYPE_COLORS[type] }} />{type}<span className="text-[#777777]">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
-      {focus && !selectedGroup && focus.type !== "User" ? (
-        <Card>
-          <CardHeader className="pb-3"><CardTitle className="text-base">{nodeName(focus)}</CardTitle><CardDescription><span style={{ color: colors[focus.type] }}>{focus.type}</span> · {focus.id} · {directEdges.length} direct connections</CardDescription></CardHeader>
-          <CardContent className="grid gap-4 lg:grid-cols-2">
-            <div><h3 className="mb-2 text-sm font-semibold">Properties</h3><pre className="max-h-96 overflow-auto rounded-lg bg-muted/50 p-3 text-xs">{JSON.stringify(selectedProperties, null, 2)}</pre></div>
-            <div><h3 className="mb-2 text-sm font-semibold">Direct connections</h3><div className="flex max-h-96 flex-col gap-2 overflow-auto">
-              {directEdges.map((edge, index) => {
-                const otherId = edge.source === focus.id ? edge.target : edge.source;
-                const other = nodesById.get(otherId);
-                if (!other || other.type === "User") return null;
-                return <button key={`${edge.type}-${otherId}-${index}`} type="button" onClick={() => navigate(other.id)} className="rounded-lg border p-3 text-left hover:border-primary"><div className="font-mono text-xs font-semibold text-primary">{edge.source === focus.id ? "→" : "←"} {edge.type}</div><div className="mt-1 text-sm">{nodeName(other)} <span className="text-muted-foreground">· {other.type}</span></div><code className="mt-1 block break-all text-[10px] text-muted-foreground">{other.id}</code>{edge.properties && Object.keys(edge.properties).length ? <pre className="mt-2 overflow-auto rounded bg-muted/50 p-2 text-[10px]">{JSON.stringify(edge.properties, null, 2)}</pre> : null}</button>;
+        <div className="pointer-events-auto flex shrink-0 gap-1 rounded-lg border border-[#d6d6d6] bg-white/95 p-1 shadow-sm backdrop-blur">
+          <button type="button" title="Fit all visible nodes" onClick={fitGraph} className="grid size-9 place-items-center rounded-md text-[#555555] hover:bg-[#eeeeee]"><Focus className="size-4" /></button>
+          <button type="button" title="Rearrange graph" onClick={runLayout} className="grid size-9 place-items-center rounded-md text-[#555555] hover:bg-[#eeeeee]"><Share2 className="size-4" /></button>
+          <button type="button" title="Zoom out" onClick={() => zoomBy(1 / 1.25)} className="grid size-9 place-items-center rounded-md text-lg text-[#555555] hover:bg-[#eeeeee]">−</button>
+          <button type="button" title="Zoom in" onClick={() => zoomBy(1.25)} className="grid size-9 place-items-center rounded-md text-lg text-[#555555] hover:bg-[#eeeeee]">+</button>
+        </div>
+      </div>
+
+      {!ready ? <div className="absolute inset-0 grid place-items-center text-sm text-[#777777]">Arranging the Relate graph…</div> : null}
+
+      {selectedNode ? (
+        <div className="absolute bottom-4 left-4 z-10 max-h-[42vh] w-[min(28rem,calc(100vw-2rem))] overflow-auto rounded-xl border border-[#d6d6d6] bg-white/95 p-4 shadow-xl backdrop-blur sm:bottom-5 sm:left-5">
+          <div className="flex items-start gap-3">
+            <span className="mt-1 size-3 shrink-0 rounded-full" style={{ backgroundColor: TYPE_COLORS[selectedNode.type] }} />
+            <div className="min-w-0 flex-1">
+              <div className="text-xs text-[#777777]">{selectedNode.type}</div>
+              <h2 className="mt-0.5 break-words text-sm font-semibold">{nodeTitle(selectedNode)}</h2>
+              <p className="mt-1 text-[11px] text-[#777777]">{relatedEdges.length} direct connections · {selectedNode.id}</p>
+            </div>
+            <button type="button" aria-label="Close node details" onClick={() => { cyRef.current?.elements().removeClass("highlighted dimmed"); cyRef.current?.nodes().unselect(); setSelectedNodeId(null); }} className="rounded-md p-1 text-[#777777] hover:bg-[#eeeeee] hover:text-[#222222]"><X className="size-4" /></button>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-[#e5e5e5] pt-3">
+            {Object.entries(selectedNode.properties).filter(([, value]) => propertyText(value)).slice(0, 8).map(([key, value]) => (
+              <div key={key} className="min-w-0"><div className="text-[10px] uppercase tracking-wide text-[#777777]">{key.replaceAll("_", " ")}</div><div className="truncate text-xs text-[#333333]" title={String(value)}>{String(value)}</div></div>
+            ))}
+          </div>
+          <div className="mt-3 border-t border-[#e5e5e5] pt-2">
+            <div className="mb-1.5 text-[10px] uppercase tracking-wide text-[#777777]">Connected directly</div>
+            <div className="flex flex-wrap gap-1.5">
+              {relatedEdges.slice(0, 10).map((edge, index) => {
+                const targetId = edge.source === selectedNode.id ? edge.target : edge.source;
+                const target = nodesById.get(targetId);
+                if (!target) return null;
+                return <button key={`${edge.type}-${targetId}-${index}`} type="button" onClick={() => focusNode(targetId)} title={relationshipLabel(edge)} className="max-w-full truncate rounded-md border border-[#dedede] bg-[#f7f7f7] px-2 py-1 text-[10px] text-[#333333] hover:border-[#aaaaaa] hover:bg-[#eeeeee]"><span className="text-[#777777]">{edge.source === selectedNode.id ? "→" : "←"} {edge.type} · </span>{nodeTitle(target)}</button>;
               })}
-            </div></div>
-          </CardContent>
-        </Card>
+              {relatedEdges.length > 10 ? <span className="px-1 py-1 text-[10px] text-[#777777]">+{relatedEdges.length - 10} more</span> : null}
+            </div>
+          </div>
+        </div>
       ) : null}
-    </div>
+
+      {selectedEdge && selectedEdgeId ? (
+        <div className="absolute bottom-4 left-4 z-10 w-[min(25rem,calc(100vw-2rem))] rounded-xl border border-[#d6d6d6] bg-white/95 p-4 shadow-xl backdrop-blur sm:bottom-5 sm:left-5">
+          <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><div className="text-xs text-[#777777]">Stored Relate relationship</div><h2 className="mt-1 text-sm font-semibold">{selectedEdge.type}</h2><p className="mt-1 break-all text-[11px] text-[#666666]">{selectedEdge.source} → {selectedEdge.target}</p></div><button type="button" aria-label="Close relationship details" onClick={() => { cyRef.current?.edges().unselect(); cyRef.current?.elements().removeClass("highlighted dimmed"); setSelectedEdgeId(null); }} className="rounded-md p-1 text-[#777777] hover:bg-[#eeeeee] hover:text-[#222222]"><X className="size-4" /></button></div>
+          {Object.keys(selectedEdgeProperties).length ? <pre className="mt-3 max-h-28 overflow-auto border-t border-[#e5e5e5] pt-3 text-[11px] text-[#444444]">{JSON.stringify(selectedEdgeProperties, null, 2)}</pre> : null}
+        </div>
+      ) : null}
+
+      <div className="pointer-events-none absolute bottom-4 right-4 z-10 rounded-md border border-[#d6d6d6] bg-white/90 px-2.5 py-1.5 text-[10px] text-[#777777] shadow-sm backdrop-blur">Drag to pan · scroll to zoom · arrows show stored direction</div>
+    </section>
   );
 }

@@ -27,6 +27,6 @@ RUN pnpm build
 
 EXPOSE 3000
 ENV NODE_ENV=production
-ENV RELATE_STORE_PATH=/app/relate-store/aerobrief.rl
+ENV RELATE_STORE_PATH=/app/relate-store/aerobrief-sandeep.rl
 
 CMD ["pnpm", "start"]

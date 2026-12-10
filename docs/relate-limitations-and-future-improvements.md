@@ -15,3 +15,9 @@ For the hackathon, keep the demo `.rl` file in the repo so judges can inspect it
 ## Later
 
 Keep snapshots in Relate for this demo. Consider Postgres only when real users, long history, or query load makes snapshot retrieval hard to manage. Keep decisions, goals, preferences, events, and evidence in Relate.
+
+Allow one asset to support multiple goals: let users select several goals when adding or editing an asset, store one `SUPPORTS_GOAL` relationship per goal, and show all related goals in the asset table.
+
+For asset history, distinguish correcting a mistaken entry from recording a real buy or sale. A correction should be marked as a correction; a buy or sale should be a separate dated action that changes the current position. Preserve the earlier record so the journey can explain what changed and why.
+
+For live AI Corner actions, write the research question and relevant findings as `Evidence` only when the user confirms an action. Connect that evidence to the resulting `Decision`, its asset, goal, and the preference considered. A question with no confirmed action stays conversation context and does not become an investment record.

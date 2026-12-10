@@ -1,4 +1,5 @@
 import type { Connection } from "@relate/relate";
+import { randomUUID } from "node:crypto";
 import type {
   AssetTimelineResult,
   ConfirmationStatus,
@@ -20,8 +21,9 @@ export interface UpsertGoalInput {
   user_id: string;
   title: string;
   description: string;
-  target_amount: number;
-  target_date: string;
+  target_amount: number | null;
+  target_date: string | null;
+  horizon_years?: number | null;
   status?: GoalStatus;
 }
 
@@ -45,6 +47,9 @@ export interface UpsertSnapshotInput {
     asset_id: string;
     value: number;
     allocation_pct: number;
+    quantity?: number | null;
+    unit_value?: number | null;
+    cost_basis_per_unit?: number | null;
   }>;
 }
 
@@ -86,6 +91,66 @@ export function upsertUser(conn: Connection, userId: string, name: string): void
   );
 }
 
+export interface UserFinancialProfile {
+  age_band: string | null;
+  income_amount_minor: number | null;
+  income_currency: string | null;
+  risk_preference: string | null;
+  financial_about: string | null;
+}
+
+export function getUserFinancialProfile(
+  conn: Connection,
+  userId: string,
+): UserFinancialProfile | null {
+  const row = conn.query(
+    `MATCH (u:User {user_id: $userId})
+     RETURN u.age_band AS age_band,
+            u.income_amount_minor AS income_amount_minor,
+            u.income_currency AS income_currency,
+            u.risk_preference AS risk_preference,
+            u.financial_about AS financial_about
+     LIMIT 1`,
+    { userId },
+  ).rows[0];
+
+  if (!row) return null;
+  return {
+    age_band: row.age_band == null ? null : String(row.age_band),
+    income_amount_minor: row.income_amount_minor == null ? null : Number(row.income_amount_minor),
+    income_currency: row.income_currency == null ? null : String(row.income_currency),
+    risk_preference: row.risk_preference == null ? null : String(row.risk_preference),
+    financial_about: row.financial_about == null ? null : String(row.financial_about),
+  };
+}
+
+export function updateUserFinancialProfile(
+  conn: Connection,
+  userId: string,
+  profile: UserFinancialProfile,
+): boolean {
+  const result = conn.query(
+    `MATCH (u:User {user_id: $userId})
+     SET u.age_band = $ageBand,
+         u.income_amount_minor = $incomeAmountMinor,
+         u.income_currency = $incomeCurrency,
+         u.risk_preference = $riskPreference,
+         u.financial_about = $financialAbout,
+         u.financial_profile_updated_at = $updatedAt
+     RETURN u.user_id AS user_id`,
+    {
+      userId,
+      ageBand: profile.age_band,
+      incomeAmountMinor: profile.income_amount_minor,
+      incomeCurrency: profile.income_currency,
+      riskPreference: profile.risk_preference,
+      financialAbout: profile.financial_about,
+      updatedAt: new Date().toISOString(),
+    },
+  );
+  return result.rows.length > 0;
+}
+
 export function upsertGoal(conn: Connection, input: UpsertGoalInput): void {
   const now = new Date().toISOString();
   conn.query(
@@ -98,6 +163,7 @@ export function upsertGoal(conn: Connection, input: UpsertGoalInput): void {
        g.description = $description,
        g.target_amount = $targetAmount,
        g.target_date = $targetDate,
+       g.horizon_years = $horizonYears,
        g.status = $status,
        g.created_at = $now,
        g.updated_at = $now
@@ -106,6 +172,7 @@ export function upsertGoal(conn: Connection, input: UpsertGoalInput): void {
        g.description = $description,
        g.target_amount = $targetAmount,
        g.target_date = $targetDate,
+       g.horizon_years = $horizonYears,
        g.status = $status,
        g.updated_at = $now
      MERGE (u)-[:HAS_GOAL]->(g)`,
@@ -116,6 +183,7 @@ export function upsertGoal(conn: Connection, input: UpsertGoalInput): void {
       description: input.description,
       targetAmount: input.target_amount,
       targetDate: input.target_date,
+      horizonYears: input.horizon_years ?? null,
       status: input.status ?? "active",
       now,
     }
@@ -139,6 +207,7 @@ export function updateGoal(
     description: patch.description ?? existing.description,
     target_amount: patch.target_amount ?? existing.target_amount,
     target_date: patch.target_date ?? existing.target_date,
+    horizon_years: patch.horizon_years ?? existing.horizon_years ?? null,
     status: patch.status ?? existing.status,
   };
 
@@ -148,6 +217,7 @@ export function updateGoal(
          g.description = $description,
          g.target_amount = $targetAmount,
          g.target_date = $targetDate,
+         g.horizon_years = $horizonYears,
          g.status = $status,
          g.updated_at = $now`,
     {
@@ -157,6 +227,7 @@ export function updateGoal(
       description: updated.description,
       targetAmount: updated.target_amount,
       targetDate: updated.target_date,
+      horizonYears: updated.horizon_years ?? null,
       status: updated.status ?? "active",
       now,
     }
@@ -184,6 +255,7 @@ export function listGoals(conn: Connection, userId: string): GoalNode[] {
             g.description AS description,
             g.target_amount AS target_amount,
             g.target_date AS target_date,
+            g.horizon_years AS horizon_years,
             g.status AS status,
             g.created_at AS created_at,
             g.updated_at AS updated_at
@@ -221,6 +293,128 @@ export function upsertPreference(conn: Connection, input: UpsertPreferenceInput)
       now,
     }
   );
+}
+
+export function saveTrackedAsset(conn: Connection, input: {
+  user_id: string;
+  asset_id: string;
+  symbol: string;
+  name: string;
+  asset_type: string;
+  description?: string;
+  value: number;
+  as_of: string;
+  purpose?: string;
+  goal_id?: string;
+  allocation_purpose?: "general" | "emergency_fund" | "goal";
+  quantity?: number | null;
+  unit_value?: number | null;
+  cost_basis_per_unit?: number | null;
+  currency?: string;
+  tags?: string[];
+}): void {
+  const now = new Date().toISOString();
+  const existing = conn.query(
+    `MATCH (s:PortfolioSnapshot {user_id: $userId, snapshot_date: $date})
+     RETURN s.snapshot_id AS snapshot_id
+     LIMIT 1`,
+    { userId: input.user_id, date: input.as_of },
+  ).rows[0];
+  const snapshotId = String(existing?.snapshot_id ?? `snap-${input.user_id}-${input.as_of}`);
+
+  conn.query(
+    `MERGE (u:User {user_id: $userId})
+     ON CREATE SET u.name = $userId, u.created_at = $now
+     MERGE (a:Asset {asset_id: $assetId})
+     ON CREATE SET a.created_at = $now
+     SET a.symbol = $symbol, a.name = $name, a.asset_type = $assetType,
+         a.description = $description
+     MERGE (u)-[tracked:TRACKS]->(a)
+     SET tracked.tags = $tags,
+         tracked.allocation_purpose = $allocationPurpose
+     MERGE (s:PortfolioSnapshot {snapshot_id: $snapshotId})
+     ON CREATE SET s.user_id = $userId, s.snapshot_date = $date,
+                   s.currency = $currency, s.source = 'user_entered', s.created_at = $now
+     MERGE (a)-[obs:OBSERVED_IN]->(s)
+     SET obs.value_minor = $valueMinor,
+         obs.quantity_e8 = $quantityE8,
+         obs.unit_value_minor = $unitValueMinor,
+         obs.cost_basis_minor = $costBasisMinor,
+         obs.currency = $currency`,
+    {
+      userId: input.user_id,
+      assetId: input.asset_id,
+      symbol: input.symbol,
+      name: input.name,
+      assetType: input.asset_type,
+      description: input.description ?? "",
+      snapshotId,
+      date: input.as_of,
+      valueMinor: Math.round(input.value * 100),
+      quantityE8: input.quantity == null ? null : Math.round(input.quantity * 100_000_000),
+      unitValueMinor: input.unit_value == null ? null : Math.round(input.unit_value * 100),
+      costBasisMinor: input.cost_basis_per_unit == null ? null : Math.round(input.cost_basis_per_unit * 100),
+      currency: input.currency ?? "INR",
+      tags: (input.tags ?? []).join(","),
+      allocationPurpose: input.allocation_purpose ?? (input.goal_id ? "goal" : "general"),
+      now,
+    },
+  );
+
+  if (input.goal_id) {
+    conn.query(
+      `MATCH (u:User {user_id: $userId})-[:HAS_GOAL]->(g:Goal {goal_id: $goalId})
+       MATCH (u)-[:TRACKS]->(a:Asset {asset_id: $assetId})
+       MERGE (a)-[:SUPPORTS_GOAL]->(g)`,
+      { userId: input.user_id, goalId: input.goal_id, assetId: input.asset_id },
+    );
+  }
+
+  if (input.purpose?.trim()) {
+    savePlanningNote(conn, {
+      user_id: input.user_id,
+      title: `Why ${input.name} matters`,
+      content: input.purpose.trim(),
+      asset_id: input.asset_id,
+      goal_id: input.goal_id,
+    });
+  }
+}
+
+export function savePlanningNote(conn: Connection, input: {
+  user_id: string;
+  title: string;
+  content: string;
+  asset_id?: string;
+  goal_id?: string;
+}): string {
+  const noteId = `note-${randomUUID()}`;
+  const now = new Date().toISOString();
+  conn.query(
+    `MERGE (u:User {user_id: $userId})
+     ON CREATE SET u.name = $userId, u.created_at = $now
+     CREATE (n:PlanningNote {note_id: $noteId, user_id: $userId, title: $title,
+                             content: $content, created_at: $now, source: 'user_entered'})
+     CREATE (u)-[:SAVED_NOTE]->(n)`,
+    { userId: input.user_id, noteId, title: input.title, content: input.content, now },
+  );
+  if (input.asset_id) {
+    conn.query(
+      `MATCH (n:PlanningNote {note_id: $noteId})
+       MATCH (a:Asset {asset_id: $assetId})
+       CREATE (n)-[:ABOUT_ASSET]->(a)`,
+      { noteId, assetId: input.asset_id },
+    );
+  }
+  if (input.goal_id) {
+    conn.query(
+      `MATCH (n:PlanningNote {note_id: $noteId})
+       MATCH (g:Goal {goal_id: $goalId, user_id: $userId})
+       CREATE (n)-[:ABOUT_GOAL]->(g)`,
+      { noteId, goalId: input.goal_id, userId: input.user_id },
+    );
+  }
+  return noteId;
 }
 
 export function listPreferences(conn: Connection, userId: string): PreferenceNode[] {
@@ -288,13 +482,20 @@ export function upsertPortfolioSnapshot(
       `MATCH (a:Asset {asset_id: $assetId})
        MATCH (s:PortfolioSnapshot {user_id: $userId, snapshot_id: $snapshotId})
        MERGE (a)-[r:OBSERVED_IN]->(s)
-       SET r.value_minor = $valueMinor, r.currency = $currency
+       SET r.value_minor = $valueMinor,
+           r.quantity_e8 = $quantityE8,
+           r.unit_value_minor = $unitValueMinor,
+           r.cost_basis_minor = $costBasisMinor,
+           r.currency = $currency
        REMOVE r.value, r.allocation_pct`,
       {
         userId: input.user_id,
         snapshotId: input.snapshot_id,
         assetId: obs.asset_id,
         valueMinor: Math.round(obs.value * 100),
+        quantityE8: obs.quantity == null ? null : Math.round(obs.quantity * 100_000_000),
+        unitValueMinor: obs.unit_value == null ? null : Math.round(obs.unit_value * 100),
+        costBasisMinor: obs.cost_basis_per_unit == null ? null : Math.round(obs.cost_basis_per_unit * 100),
         currency: input.currency,
       }
     );
@@ -620,23 +821,27 @@ function extractNodeId(props: Record<string, unknown>): string {
       props.preference_id ??
       props.snapshot_id ??
       props.event_id ??
+      props.note_id ??
       props.user_id ??
       ""
   );
 }
 
 function extractNodeLabel(props: Record<string, unknown>, fallback: string): string {
-  return String(
-    props.title ??
-      props.event_title ??
-      props.description ??
-      props.name ??
-      props.symbol ??
-      props.value ??
-      props.snapshot_date ??
-      props.content ??
-      fallback
-  );
+  for (const value of [
+    props.title,
+    props.event_title,
+    props.name,
+    props.symbol,
+    props.category,
+    props.description,
+    props.value,
+    props.snapshot_date,
+    props.content,
+  ]) {
+    if (value !== null && value !== undefined && String(value).trim()) return String(value);
+  }
+  return fallback;
 }
 
 export function getGraphForUser(conn: Connection, userId: string): GraphViewData {
@@ -686,6 +891,45 @@ export function getGraphForUser(conn: Connection, userId: string): GraphViewData
     }
 
     addEdge(uid, targetId, String(row.relType), (row.rProps ?? {}) as Record<string, unknown>);
+  }
+
+  const trackedGoalRows = conn.query(
+    `MATCH (:User {user_id: $userId})-[:TRACKS]->(a:Asset)-[r:SUPPORTS_GOAL]->(g:Goal {user_id: $userId})
+     RETURN properties(a) AS aProps, properties(g) AS gProps, properties(r) AS rProps`,
+    { userId },
+  );
+  for (const row of trackedGoalRows.rows) {
+    const asset = (row.aProps ?? {}) as Record<string, unknown>;
+    const goal = (row.gProps ?? {}) as Record<string, unknown>;
+    const assetId = extractNodeId(asset);
+    const goalId = extractNodeId(goal);
+    if (!assetId || !goalId) continue;
+    if (!nodesMap.has(assetId)) nodesMap.set(assetId, { id: assetId, label: extractNodeLabel(asset, assetId), type: "Asset", properties: asset });
+    if (!nodesMap.has(goalId)) nodesMap.set(goalId, { id: goalId, label: extractNodeLabel(goal, goalId), type: "Goal", properties: goal });
+    addEdge(assetId, goalId, "SUPPORTS_GOAL", (row.rProps ?? {}) as Record<string, unknown>);
+  }
+
+  const noteEdges = conn.query(
+    `MATCH (:User {user_id: $userId})-[:SAVED_NOTE]->(n:PlanningNote)-[r]->(target)
+     RETURN n.note_id AS noteId, type(r) AS relType, properties(r) AS rProps,
+            labels(target) AS targetLabels, properties(target) AS targetProps`,
+    { userId },
+  );
+  for (const row of noteEdges.rows) {
+    const props = (row.targetProps ?? {}) as Record<string, unknown>;
+    const labels = (row.targetLabels ?? []) as string[];
+    const targetId = extractNodeId(props);
+    const noteId = String(row.noteId ?? "");
+    if (!noteId || !targetId) continue;
+    if (!nodesMap.has(targetId)) {
+      nodesMap.set(targetId, {
+        id: targetId,
+        label: extractNodeLabel(props, targetId),
+        type: (labels[0] ?? "Goal") as GraphNodeDTO["type"],
+        properties: props,
+      });
+    }
+    addEdge(noteId, targetId, String(row.relType), (row.rProps ?? {}) as Record<string, unknown>);
   }
 
   // Goal-scoped preferences make it possible to explain different risk choices

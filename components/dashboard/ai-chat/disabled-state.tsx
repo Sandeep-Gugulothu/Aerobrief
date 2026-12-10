@@ -6,7 +6,7 @@ import { useState } from "react";
 import { ConversationEmptyState } from "@/components/ai-elements/conversation";
 import { AISettingsDialog } from "@/components/dashboard/ai-chat/settings/dialog";
 import { Button } from "@/components/ui/button";
-import { FoliofoxIcon } from "@/components/ui/logos/foliofox-icon";
+import { Logo } from "@/components/ui/logos/logo";
 
 export function DisabledState() {
   const [openAISettings, setOpenAISettings] = useState(false);
@@ -14,8 +14,8 @@ export function DisabledState() {
   return (
     <div className="p-4 text-center">
       <ConversationEmptyState
-        icon={<FoliofoxIcon width={64} className="text-muted-foreground/25" />}
-        title="Foliofox AI Advisor"
+        icon={<Logo width={64} height={64} iconOnly className="text-muted-foreground/25" />}
+        title="AeroVest AI Advisor"
         description="Share your portfolio and financial profile to get tailored insights and advice."
         className="p-0 pb-3"
       />
