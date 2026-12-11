@@ -6,7 +6,10 @@ const nextConfig: NextConfig = {
   // The graph is read from process.cwd() at runtime, so include it explicitly
   // in every server function that can open the Relate client.
   outputFileTracingIncludes: {
-    "/*": ["./relate-store/*.rl"],
+    "/*": [
+      "./relate-store/*.rl",
+      "./node_modules/@relate/relate-linux-*/lib/librelate_ffi.so",
+    ],
   },
   turbopack: {
     root: process.cwd(),
