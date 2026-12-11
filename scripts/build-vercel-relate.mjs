@@ -14,9 +14,27 @@ if (process.platform !== "linux") {
 }
 
 const require = createRequire(import.meta.url);
-const relatePackage = require("@relate/relate/package.json");
+const relateManifestPath = require.resolve("@relate/relate/package.json");
+const relateRequire = createRequire(relateManifestPath);
+const relatePackage = relateRequire("./package.json");
 const platformPackageName = `@relate/relate-linux-${process.arch}`;
-const platformPackagePath = path.dirname(require.resolve(`${platformPackageName}/package.json`));
+let platformPackagePath;
+
+try {
+  platformPackagePath = path.dirname(relateRequire.resolve(`${platformPackageName}/package.json`));
+} catch (error) {
+  if (error?.code !== "MODULE_NOT_FOUND") throw error;
+
+  // Vercel may omit optional dependencies. Relate's loader only needs this
+  // package manifest to discover the C ABI library in its lib/ directory.
+  platformPackagePath = path.resolve(path.dirname(relateManifestPath), "..", `relate-linux-${process.arch}`);
+  fs.mkdirSync(platformPackagePath, { recursive: true });
+  fs.writeFileSync(
+    path.join(platformPackagePath, "package.json"),
+    `${JSON.stringify({ name: platformPackageName, version: relatePackage.version }, null, 2)}\n`,
+  );
+}
+
 const packagedLibraryPath = path.join(platformPackagePath, "lib", "librelate_ffi.so");
 const buildRoot = fs.mkdtempSync(path.join(os.tmpdir(), "aerovest-relate-build-"));
 const sourcePath = path.join(buildRoot, "relate");

@@ -8,7 +8,10 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/*": [
       "./relate-store/*.rl",
+      "./node_modules/@relate/relate-linux-*/package.json",
       "./node_modules/@relate/relate-linux-*/lib/librelate_ffi.so",
+      "./node_modules/.pnpm/@relate+relate@*/node_modules/@relate/relate-linux-*/package.json",
+      "./node_modules/.pnpm/@relate+relate@*/node_modules/@relate/relate-linux-*/lib/librelate_ffi.so",
     ],
   },
   turbopack: {
