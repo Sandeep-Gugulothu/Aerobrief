@@ -7,6 +7,7 @@ All notable changes, architectural decisions, and verification milestones for **
 ## 2026-12-12 — Aerovest naming and Vercel demo packaging
 
 - Standardized the product name casing to **Aerovest** in the app metadata, logo text, UI copy, and project docs.
+- Upgraded Relate's Node package to 1.6.0. Its Linux native library restores the documented glibc 2.35 minimum, fixing the 1.5.0 binary's glibc 2.39 requirement that prevented Vercel from collecting API route data.
 - Added the Relate `.rl` store to Next.js server-function file tracing so Vercel deployments can include the demo graph.
 - Updated the example Relate path to the actual Sandeep demo store, and made Vercel fail clearly if the bundled store is missing instead of silently creating an empty graph.
 - Vercel's `/tmp` copy remains temporary and per-function-instance; this supports a demo, not shared durable writes or multi-user data.
