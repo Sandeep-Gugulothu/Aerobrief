@@ -82,7 +82,7 @@ export function FinancialProfileForm({
         </fieldset>
 
         <div className="space-y-2">
-          <Label htmlFor="financial_about">What should AeroVest know about you?</Label>
+          <Label htmlFor="financial_about">What should Aerovest know about you?</Label>
           <Textarea id="financial_about" name="financial_about" maxLength={1000} rows={3} defaultValue={initialValues.financialAbout} placeholder="For example: saving for a home, avoiding crypto, or planning a big purchase soon." />
         </div>
         <p aria-live="polite" className={state.saved ? "text-sm text-muted-foreground" : "text-sm text-destructive"}>{state.message}</p>

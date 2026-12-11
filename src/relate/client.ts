@@ -11,7 +11,13 @@ function resolveStorePath(): string {
   // On Vercel serverless, the deployment bundle is read-only; open a writable copy in /tmp.
   if (process.env.VERCEL === "1") {
     const tmpPath = path.join("/tmp", path.basename(resolved));
-    if (!fs.existsSync(tmpPath) && fs.existsSync(resolved)) {
+    if (!fs.existsSync(tmpPath)) {
+      if (!fs.existsSync(resolved)) {
+        throw new Error(
+          `Relate seed store was not included in the Vercel function bundle: ${resolved}. ` +
+            "Check outputFileTracingIncludes and RELATE_STORE_PATH.",
+        );
+      }
       fs.copyFileSync(resolved, tmpPath);
     }
     return tmpPath;

@@ -457,8 +457,8 @@ export function Chat({
                     className="text-muted-foreground/25"
                   />
                 }
-                title="AeroVest AI Advisor"
-                description="Type a message below to start a conversation"
+                title="What would you like to understand?"
+                description="Pick a starting point or ask in your own words. I’ll look for the related details in your financial graph."
               />
             ) : (
               <DisabledState />
@@ -480,7 +480,8 @@ export function Chat({
       </Conversation>
 
       <ChatSuggestions
-        messageCount={messages.length}
+        messages={messages}
+        status={status}
         isAIEnabled={isAIEnabled}
         showProactiveCapAlert={showProactiveCapAlert}
         onSuggestionClick={handleSuggestionClick}

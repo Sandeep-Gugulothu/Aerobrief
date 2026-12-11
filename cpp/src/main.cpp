@@ -202,6 +202,18 @@ int RunRank(const aerobrief::ContextEngine& engine) {
   return 0;
 }
 
+int RunClassifyQuery(const aerobrief::ContextEngine& engine) {
+  std::string query;
+  std::string line;
+  while (std::getline(std::cin, line)) {
+    line = StripCr(line);
+    if (StartsWith(line, "QUERY:")) query = line.substr(6);
+  }
+  const auto intent = engine.ClassifyRetrievalIntent(query);
+  std::cout << "{\"intent\":\"" << EscapeJson(intent) << "\"}\n";
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
@@ -213,6 +225,7 @@ int main(int argc, char* argv[]) {
     if (mode == "--validate-decision") return RunValidateDecision(engine);
     if (mode == "--validate-preference") return RunValidatePreference(engine);
     if (mode == "--rank") return RunRank(engine);
+    if (mode == "--classify-query") return RunClassifyQuery(engine);
   }
 
   // Default human-readable demo when invoked directly

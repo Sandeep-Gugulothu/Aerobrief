@@ -1,6 +1,7 @@
 import { isStaticToolUIPart } from "ai";
 import { Check, Copy, RefreshCcw } from "lucide-react";
 import { Fragment } from "react";
+import Link from "next/link";
 
 import {
   Message,
@@ -53,6 +54,34 @@ import {
 } from "./utils";
 import { getToolOutputPreview } from "./tool-output-preview";
 
+type GraphTrace = {
+  engine: "cpp" | "ts-fallback";
+  primaryNodeId: string;
+  primaryType: "Decision" | "Asset";
+  primaryLabel: string;
+  connections: Array<{
+    relationship: string;
+    nodeId: string;
+    nodeType: string;
+    label: string;
+    direction: "outgoing" | "incoming";
+  }>;
+};
+
+function getGraphTrace(metadata: unknown): GraphTrace | null {
+  if (!metadata || typeof metadata !== "object") return null;
+  const trace = (metadata as { graphTrace?: unknown }).graphTrace;
+  if (!trace || typeof trace !== "object") return null;
+  const candidate = trace as Partial<GraphTrace>;
+  if (
+    typeof candidate.primaryNodeId !== "string" ||
+    typeof candidate.primaryLabel !== "string" ||
+    (candidate.primaryType !== "Decision" && candidate.primaryType !== "Asset") ||
+    !Array.isArray(candidate.connections)
+  ) return null;
+  return candidate as GraphTrace;
+}
+
 export function ChatMessage({
   message,
   isLastMessage,
@@ -65,6 +94,7 @@ export function ChatMessage({
   onApprovalResponse,
 }: ChatMessageProps) {
   const isAssistant = message.role === "assistant";
+  const graphTrace = isAssistant ? getGraphTrace(message.metadata) : null;
   const isStreaming = status === "streaming";
   const fileParts = message.parts.filter(isMessageFilePart);
   const sourceParts = message.parts.filter(isMessageSourcePart);
@@ -162,27 +192,64 @@ export function ChatMessage({
                   </MessageContent>
                 </Message>
                 {isAssistant && !isStreaming && (
-                  <MessageActions className="-mt-3">
-                    {isLastMessage && (
-                      <MessageAction
-                        onClick={() => onRegenerate()}
-                        tooltip="Regenerate response"
-                        disabled={!isAIEnabled || hasPendingApproval}
-                      >
-                        <RefreshCcw className="size-3.5" />
-                      </MessageAction>
-                    )}
-                    <MessageAction
-                      onClick={() => onCopy(part.text, message.id)}
-                      tooltip={isCopied ? "Copied!" : "Copy"}
-                    >
-                      {isCopied ? (
-                        <Check className="size-3.5" />
-                      ) : (
-                        <Copy className="size-3.5" />
+                  <>
+                    <MessageActions className="-mt-3">
+                      {isLastMessage && (
+                        <MessageAction
+                          onClick={() => onRegenerate()}
+                          tooltip="Regenerate response"
+                          disabled={!isAIEnabled || hasPendingApproval}
+                        >
+                          <RefreshCcw className="size-3.5" />
+                        </MessageAction>
                       )}
-                    </MessageAction>
-                  </MessageActions>
+                      <MessageAction
+                        onClick={() => onCopy(part.text, message.id)}
+                        tooltip={isCopied ? "Copied!" : "Copy"}
+                      >
+                        {isCopied ? (
+                          <Check className="size-3.5" />
+                        ) : (
+                          <Copy className="size-3.5" />
+                        )}
+                      </MessageAction>
+                    </MessageActions>
+                    {graphTrace ? (
+                      <section className="ml-1 mt-1 rounded-lg border bg-muted/20 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-medium">Connected in Relate</p>
+                            <p className="text-muted-foreground text-xs">
+                              {graphTrace.primaryType} · {graphTrace.primaryLabel} · {graphTrace.engine === "cpp" ? "C++ retrieval" : "local retrieval fallback"}
+                            </p>
+                          </div>
+                          <Link
+                            className="text-primary text-xs underline underline-offset-4"
+                            href={`/dashboard/relate-graph?node=${encodeURIComponent(graphTrace.primaryNodeId)}`}
+                          >
+                            Open in graph
+                          </Link>
+                        </div>
+                        {graphTrace.connections.length ? (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                          {graphTrace.connections.map((connection) => (
+                              <Link
+                                className="inline-flex max-w-full items-center gap-1 rounded-md border bg-background px-2 py-1 text-xs hover:bg-accent"
+                                href={`/dashboard/relate-graph?node=${encodeURIComponent(connection.nodeId)}`}
+                                key={`${connection.relationship}-${connection.nodeId}`}
+                                title={`${connection.direction === "incoming" ? "Incoming" : "Outgoing"} ${connection.relationship}`}
+                              >
+                                <span className="text-muted-foreground shrink-0">{connection.relationship}</span>
+                                <span className="truncate">{connection.label}</span>
+                              </Link>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-muted-foreground mt-2 text-xs">No direct goal, decision, preference, or evidence connections were recorded for this node.</p>
+                        )}
+                      </section>
+                    ) : null}
+                  </>
                 )}
               </Fragment>
             );

@@ -22,7 +22,7 @@ export function FinancialProfileDialog({
         <DialogHeader className="w-full shrink-0 border-b px-6 py-5 pr-14">
           <DialogTitle className="text-xl">Financial profile</DialogTitle>
           <DialogDescription>
-            Add a little context so AeroVest can understand your financial situation and tailor your experience.
+            Add a little context so Aerovest can understand your financial situation and tailor your experience.
           </DialogDescription>
         </DialogHeader>
         <FinancialProfileForm

@@ -90,7 +90,7 @@ export function HelpButton() {
           <DialogHeader>
             <DialogTitle>Send feedback</DialogTitle>
             <DialogDescription>
-              Share an issue, an idea, or anything else about AeroVest.
+              Share an issue, an idea, or anything else about Aerovest.
             </DialogDescription>
           </DialogHeader>
           <FeedbackForm onSuccess={() => setFeedbackOpen(false)} />

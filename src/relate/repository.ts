@@ -752,7 +752,7 @@ export function listDecisionsWithContext(
               source: e.source,
               evidence_type: e.evidence_type
             } END) AS evidence_list
-     ORDER BY d.decision_date DESC`,
+     ORDER BY d.decision_date DESC LIMIT 250`,
     { userId }
   );
 

@@ -11,7 +11,7 @@ const manrope = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "AeroVest — Connected Financial Memory",
+  title: "Aerovest — Connected Financial Memory",
   description:
     "Connected financial memory for your investments, powered by Relate by Neo4j.",
 };

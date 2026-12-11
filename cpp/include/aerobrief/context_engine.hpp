@@ -8,6 +8,10 @@ namespace aerobrief {
 
 class ContextEngine {
  public:
+  // Selects one of the fixed, Relate-backed retrieval plans for a question.
+  // The C++ engine chooses the data shape; it never generates Cypher.
+  std::string ClassifyRetrievalIntent(const std::string& query) const;
+
   ValidationResult ValidateGoal(const std::string& title,
                                 double target_amount,
                                 const std::string& target_date) const;

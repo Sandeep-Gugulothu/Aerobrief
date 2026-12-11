@@ -16,7 +16,7 @@ export function Logo({
 
   return (
     <div
-      aria-label="AeroVest"
+      aria-label="Aerovest"
       className={cn("relative z-30 flex items-center gap-2.5", className)}
     >
       <Image
@@ -37,7 +37,7 @@ export function Logo({
       />
       {!iconOnly && (
         <span className="truncate text-[1.1rem] font-bold leading-none tracking-tight text-foreground group-data-[state=collapsed]:hidden">
-          AeroVest
+          Aerovest
         </span>
       )}
     </div>

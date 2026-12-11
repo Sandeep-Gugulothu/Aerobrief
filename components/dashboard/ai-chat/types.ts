@@ -69,7 +69,8 @@ export interface ChatAlertsProps {
 }
 
 export interface ChatSuggestionsProps {
-  messageCount: number;
+  messages: UIMessage[];
+  status: ChatStatus;
   isAIEnabled?: boolean;
   showProactiveCapAlert: boolean;
   onSuggestionClick: (suggestion: string) => void;

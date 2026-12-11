@@ -15,7 +15,7 @@ export function DisabledState() {
     <div className="p-4 text-center">
       <ConversationEmptyState
         icon={<Logo width={64} height={64} iconOnly className="text-muted-foreground/25" />}
-        title="AeroVest AI Advisor"
+        title="Aerovest AI Advisor"
         description="Share your portfolio and financial profile to get tailored insights and advice."
         className="p-0 pb-3"
       />

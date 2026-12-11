@@ -168,6 +168,8 @@ export interface AdvisorAnswerDTO {
   answer: string;
   mode: "openai" | "gemini" | "cpp-fallback";
   engine: "cpp" | "ts-fallback";
+  retrieval_intent?: string;
+  retrieval_context?: string;
   prompt_used: string;
   supporting_memories: RankedMemoryDTO[];
 }

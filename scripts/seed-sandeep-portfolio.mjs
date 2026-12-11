@@ -40,7 +40,6 @@ const assets = [
   { id: "asset-physical-gold", symbol: "GOLD-GRAM", name: "Physical gold", type: "physical_gold", description: "Small physical holding added for diversification.", initialUnits: 0, initialPrice: 7500, cost: 7500, from: "2026-12-05", goal: "goal-emergency" },
 ];
 
-const preferencesById = new Map(preferences.map((item) => [item.id, item]));
 const assetsById = new Map(assets.map((item) => [item.id, item]));
 const positions = new Map(assets.map((asset) => [asset.id, { quantity: asset.initialUnits, averageCost: asset.cost }]));
 const cashId = "asset-bank-reserve";
@@ -198,7 +197,6 @@ for (const trade of trades) {
   const decisionId = id("decision", trade.date, asset.symbol.toLowerCase());
   const evidenceId = `evidence-${decisionId}`;
   const eventId = `event-${decisionId}`;
-  const pref = preferencesById.get(trade.pref);
   const description = `${trade.action === "buy" ? "Bought" : "Sold"} ${trade.quantity} ${asset.symbol} for ₹${Math.round(amount).toLocaleString("en-IN")}`;
   const researchContent = `User asked: ${trade.question}\nResearch considered: ${trade.research}`;
   conn.query(

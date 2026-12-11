@@ -10,9 +10,12 @@ export function getUserIdFromCookieHeader(cookieHeader?: string | null): string 
 }
 
 export function getUserIdFromRequest(req: Request, bodyUserId?: string): string {
-  void req;
-  void bodyUserId;
-  return DEFAULT_USER_ID;
+  const urlUserId = new URL(req.url).searchParams.get("user_id");
+  const requested = req.headers.get("x-user-id")
+    ?? getUserIdFromCookieHeader(req.headers.get("cookie"))
+    ?? urlUserId
+    ?? bodyUserId;
+  return resolveUserId(requested ?? DEFAULT_USER_ID);
 }
 
 export async function parseJsonBody<T>(req: Request): Promise<T> {

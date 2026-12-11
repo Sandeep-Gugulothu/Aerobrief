@@ -4,12 +4,19 @@ All notable changes, architectural decisions, and verification milestones for **
 
 ---
 
+## 2026-12-12 — Aerovest naming and Vercel demo packaging
+
+- Standardized the product name casing to **Aerovest** in the app metadata, logo text, UI copy, and project docs.
+- Added the Relate `.rl` store to Next.js server-function file tracing so Vercel deployments can include the demo graph.
+- Updated the example Relate path to the actual Sandeep demo store, and made Vercel fail clearly if the bundled store is missing instead of silently creating an empty graph.
+- Vercel's `/tmp` copy remains temporary and per-function-instance; this supports a demo, not shared durable writes or multi-user data.
+
 ## 2026-12-11 — Onboarding, portfolio setup, and graph readability
 
-- Added the AeroVest onboarding flow to collect a name, goal details, target date, and existing asset details; goal and asset records are written to Relate when the user saves them.
+- Added the Aerovest onboarding flow to collect a name, goal details, target date, and existing asset details; goal and asset records are written to Relate when the user saves them.
 - Added goal management and an asset table with asset-class filters, position fields, and a related-goals column.
 - Added the financial profile editor as a profile dialog and connected its static profile fields to the Relate user node.
-- Updated dashboard reads to use the Sandeep Relate store, and replaced FolioFox branding and logos with AeroVest assets.
+- Updated dashboard reads to use the Sandeep Relate store, and replaced FolioFox branding and logos with Aerovest assets.
 - Made the Relate graph easier to inspect: daily snapshots stay stored but are revealed one date at a time, node types have distinct colors, and pan/zoom controls share a compact top row.
 - Verified the current code with `pnpm exec tsc --noEmit`, targeted ESLint, and `git diff --check`.
 

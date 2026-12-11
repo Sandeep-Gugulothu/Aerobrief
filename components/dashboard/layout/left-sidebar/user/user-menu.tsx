@@ -32,7 +32,7 @@ export function UserMenu({
       </div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium leading-none">{profile.username}</p>
-        <p className="mt-0.5 truncate text-xs text-muted-foreground">AeroVest · Relate</p>
+        <p className="mt-0.5 truncate text-xs text-muted-foreground">Aerovest · Relate</p>
       </div>
       <User className="h-3.5 w-3.5 text-muted-foreground" />
     </div>

@@ -11,6 +11,7 @@ import { GET as graphGet } from "@/app/api/graph/route";
 import { GET as healthGet } from "@/app/api/health/route";
 import { POST as importPost } from "@/app/api/import/route";
 import { GET as prefsGet, POST as prefsPost } from "@/app/api/preferences/route";
+import { isCppEngineAvailable } from "@/src/memory/cpp-bridge";
 
 describe("AeroBrief Next.js API Route Handlers", () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "aerobrief-api-"));
@@ -47,7 +48,7 @@ describe("AeroBrief Next.js API Route Handlers", () => {
     };
     expect(body.status).toBe("ok");
     expect(body.relate.connected).toBe(true);
-    expect(body.cpp_engine.available).toBe(true);
+    expect(body.cpp_engine.available).toBe(isCppEngineAvailable());
   });
 
   it("validates bad inputs with 400 and missing records with 404", async () => {

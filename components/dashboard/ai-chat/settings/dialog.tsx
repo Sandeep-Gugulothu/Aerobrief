@@ -23,7 +23,7 @@ export function AISettingsDialog({
       <DialogContent onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle>
-            <Sparkles className="mr-1 inline-block size-5" /> AeroVest AI
+            <Sparkles className="mr-1 inline-block size-5" /> Aerovest AI
             Advisor
           </DialogTitle>
           <DialogDescription>

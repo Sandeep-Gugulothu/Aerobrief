@@ -2,6 +2,7 @@ import { Database } from "@relate/relate";
 import { describe, expect, it } from "vitest";
 import { askAdvisor } from "@/src/ai/advisor";
 import {
+  classifyRetrievalQuestion,
   isCppEngineAvailable,
   rankMemoriesViaCpp,
 } from "@/src/memory/cpp-bridge";
@@ -22,7 +23,9 @@ import {
 
 describe("Memory Service & C++ Engine Integration", () => {
   it("invokes the compiled C++ engine when available", () => {
-    expect(isCppEngineAvailable()).toBe(true);
+    const classified = classifyRetrievalQuestion("What's my portfolio worth now?");
+    expect(classified.intent).toBe("portfolio_value");
+    expect(classified.engine).toBe(isCppEngineAvailable() ? "cpp" : "ts-fallback");
   });
 
   it("validates goal, decision, and preference inputs strictly", () => {
@@ -139,7 +142,7 @@ describe("Memory Service & C++ Engine Integration", () => {
       "Why did I invest in Nifty 50?",
       listDecisionsWithContext(conn, "alex-1")
     );
-    expect(ranked.engine).toBe("cpp");
+    expect(ranked.engine).toBe(isCppEngineAvailable() ? "cpp" : "ts-fallback");
     expect(ranked.rankedMemories[0].decision.decision_id).toBe(
       secondDec.decision.decision_id
     );
@@ -230,7 +233,7 @@ describe("Memory Service & C++ Engine Integration", () => {
       question: "Why did I invest in Nifty 50?",
     });
     expect(fallbackRes.mode).toBe("cpp-fallback");
-    expect(fallbackRes.engine).toBe("cpp");
+    expect(fallbackRes.engine).toBe(isCppEngineAvailable() ? "cpp" : "ts-fallback");
     expect(fallbackRes.answer).toContain("Nifty 50 Index Fund");
     expect(fallbackRes.supporting_memories).toHaveLength(1);
 

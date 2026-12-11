@@ -21,17 +21,107 @@ export interface CppRankOutput {
   engine: "cpp" | "ts-fallback";
 }
 
+export type RetrievalIntent =
+  | "portfolio_value"
+  | "portfolio_allocation"
+  | "portfolio_history"
+  | "goals"
+  | "goal_context"
+  | "asset_context"
+  | "asset_history"
+  | "decision_context"
+  | "evidence"
+  | "preference_context"
+  | "events"
+  | "profile"
+  | "notes"
+  | "journey";
+
+const RETRIEVAL_INTENTS = new Set<RetrievalIntent>([
+  "portfolio_value", "portfolio_allocation", "portfolio_history", "goals",
+  "goal_context", "asset_context", "asset_history", "decision_context",
+  "evidence", "preference_context", "events", "profile", "notes", "journey",
+]);
+
+let verifiedCppBinary: string | null | undefined;
+
+function classifyRetrievalIntentFallback(query: string): RetrievalIntent {
+  const q = query.toLowerCase();
+  if (/\b(sell|selling|sold|sale|liquidate)\b/.test(q) && /\b(asset|holding|position|bitcoin|btc|crypto|gold|etf|stock|property)\b/.test(q)) return "asset_context";
+  if (/saved thought|planning note|what did i discuss|what did i ask aero|conversation|saved notes|notes about|what notes|my notes/.test(q)) return "notes";
+  if (/what happened|happened before|happened after|around this time|around a portfolio change|portfolio events|salary|income received|rental income|cashflow|cash flow/.test(q)) return "events";
+  if (/risk preference|risk tolerance|preference|what do i prefer|conservative|aggressive|moderate risk/.test(q)) return "preference_context";
+  if (/research|evidence|source|what supported|supporting evidence|what did i conclude/.test(q)) return "evidence";
+  if (/goal|goals|target|down payment|retirement|house|car|iphone|emergency fund/.test(q) && /progress|how far|coverage|how much toward|funded|at risk|fund this|what supports|connected to|linked assets|which assets|value of assets|done toward|actions toward|for this goal|goal behind|which decisions support|decisions for my goal|support my goal|covered|assets are linked|assets linked to this goal|decisions are recorded for my goal/.test(q)) return "goal_context";
+  if (/why did i|why did we|why i chose|reason for|decision|investment action|what did i decide|change my mind|revised|supersed/.test(q)) return "decision_context";
+  if (/goal|goals|target|down payment|retirement|house|car|iphone|emergency fund/.test(q)) {
+    if (/progress|how far|coverage|how much toward|funded|at risk|fund this|what supports/.test(q)) return "goal_context";
+    return "goals";
+  }
+  if (/allocation|asset mix|portfolio mix|percentage|weight of|weights|diversification|contribute most|largest holdings|top assets|what makes up my portfolio/.test(q)) return "portfolio_allocation";
+  if (/cost basis|bought for|purchase price|sell history|over time|what is this asset worth|what did i pay/.test(q)) return "asset_history";
+  if (/history|over the last|over the past|trend|how has|changed between|change over|lowest|highest|performance|fell|rose|dropped|gained|lost|declined|increased/.test(q)) {
+    if (/asset|gold|bitcoin|btc|reit|etf|stock|crypto|property|land/.test(q)) return "asset_history";
+    return "portfolio_history";
+  }
+  if (/worth|net worth|portfolio value|total value|how much do i have/.test(q)) return "portfolio_value";
+  if (/event|happened|salary|income received|rental income|cashflow|cash flow|around this time/.test(q)) return "events";
+  if (/profile|yearly income|age band|financial situation/.test(q)) return "profile";
+  if (/tell me about|describe this|details for/.test(q) && !/goal|goals/.test(q)) return "asset_context";
+  if (/note|notes/.test(q)) return "notes";
+  if (/asset|holding|investment|own|position|ticker|symbol|gold|bitcoin|btc|reit|etf|stock|crypto|property|land/.test(q)) return "asset_context";
+  if (/journey|everything|show me all|story so far/.test(q)) return "journey";
+  return "decision_context";
+}
+
+export function classifyRetrievalQuestion(query: string): {
+  intent: RetrievalIntent;
+  engine: "cpp" | "ts-fallback";
+} {
+  const question = query.toLowerCase();
+  const saleReview = /\b(sell|selling|sold|sale|liquidate)\b/.test(question) &&
+    /\b(asset|holding|position|bitcoin|btc|crypto|gold|etf|stock|property)\b/.test(question);
+  const raw = invokeCpp(["--classify-query"], `QUERY:${sanitizeLine(query)}`);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as { intent?: string };
+      if (parsed.intent && RETRIEVAL_INTENTS.has(parsed.intent as RetrievalIntent)) {
+        const detectedIntent = parsed.intent as RetrievalIntent;
+        const intent = saleReview ? "asset_context" : detectedIntent;
+        return { intent, engine: detectedIntent === intent ? "cpp" : "ts-fallback" };
+      }
+    } catch {
+      // Fall back to deterministic intent routing if the native binary is stale.
+    }
+  }
+  return { intent: classifyRetrievalIntentFallback(query), engine: "ts-fallback" };
+}
+
 function getCppBinaryPath(): string | null {
+  if (verifiedCppBinary !== undefined) return verifiedCppBinary;
   const candidates = [
     path.resolve(process.cwd(), "cpp", "build", "aerobrief_engine.exe"),
     path.resolve(process.cwd(), "cpp", "build", "aerobrief_engine"),
   ];
   for (const candidate of candidates) {
-    if (fs.existsSync(/*turbopackIgnore: true*/ candidate)) {
-      return candidate;
+    if (!fs.existsSync(/*turbopackIgnore: true*/ candidate)) continue;
+    try {
+      const probe = execFileSync(/*turbopackIgnore: true*/ candidate, ["--classify-query"], {
+        input: "QUERY:What is my portfolio worth now?",
+        encoding: "utf8",
+        timeout: 3000,
+      });
+      const parsed = JSON.parse(probe) as { intent?: string };
+      if (parsed.intent === "portfolio_value") {
+        verifiedCppBinary = candidate;
+        return verifiedCppBinary;
+      }
+    } catch {
+      // A present but stale or unlaunchable binary is not an available engine.
     }
   }
-  return null;
+  verifiedCppBinary = null;
+  return verifiedCppBinary;
 }
 
 function sanitizeLine(value: string): string {

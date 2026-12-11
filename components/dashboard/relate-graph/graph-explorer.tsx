@@ -101,7 +101,7 @@ function relationshipLabel(edge: GraphEdgeDTO) {
   return `${edge.source} ${edge.type} ${edge.target}`;
 }
 
-export function RelateGraphExplorer({ graph }: { graph: GraphViewData }) {
+export function RelateGraphExplorer({ graph, initialNodeId }: { graph: GraphViewData; initialNodeId?: string | null }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const cyRef = useRef<Core | null>(null);
   const initialPositionsRef = useRef<Map<string, { x: number; y: number }>>(new Map());
@@ -214,6 +214,23 @@ export function RelateGraphExplorer({ graph }: { graph: GraphViewData }) {
       if (!event.target.selected()) event.target.style({ label: "", "line-opacity": 0.19 });
     });
 
+    if (initialNodeId) {
+      const initialNode = cy.getElementById(initialNodeId);
+      if (initialNode.length) {
+        const type = String(initialNode.data("type"));
+        if (type === "PortfolioSnapshot") {
+          setSelectedSnapshotDate(String(initialNode.data("snapshotDate")));
+        } else {
+          setVisibleTypes((current) => new Set(current).add(type));
+        }
+        cy.elements().removeClass("highlighted dimmed").addClass("dimmed");
+        initialNode.closedNeighborhood().removeClass("dimmed").addClass("highlighted");
+        initialNode.select();
+        setSelectedNodeId(initialNodeId);
+        cy.animate({ center: { eles: initialNode }, zoom: 1.2 }, { duration: 0 });
+      }
+    }
+
     const resizeObserver = new ResizeObserver(() => {
       cy.resize();
       if (cy.nodes().length && cy.zoom() === 1) cy.fit(cy.elements(":visible"), 76);
@@ -225,7 +242,7 @@ export function RelateGraphExplorer({ graph }: { graph: GraphViewData }) {
       cyRef.current = null;
       setReady(false);
     };
-  }, [elements]);
+  }, [elements, initialNodeId]);
 
   useEffect(() => {
     const cy = cyRef.current;

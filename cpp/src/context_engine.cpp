@@ -42,6 +42,14 @@ std::vector<std::string> Tokenize(const std::string& text) {
   return tokens;
 }
 
+bool HasAny(const std::string& text,
+            const std::vector<std::string>& phrases) {
+  for (const auto& phrase : phrases) {
+    if (text.find(phrase) != std::string::npos) return true;
+  }
+  return false;
+}
+
 void ScoreField(const std::vector<std::string>& query_tokens,
                 const std::string& field_text,
                 int weight,
@@ -86,6 +94,75 @@ RankedContext ScoreRecord(const std::vector<std::string>& query_tokens,
 }
 
 }  // namespace
+
+std::string ContextEngine::ClassifyRetrievalIntent(
+    const std::string& query) const {
+  const std::string q = ToLower(Trim(query));
+  if (q.empty()) return "journey";
+
+  // Selling questions need the asset's context even when they mention prior chats.
+  if (HasAny(q, {"sell", "selling", "sold", "sale", "liquidate"}) &&
+      HasAny(q, {"asset", "holding", "position", "bitcoin", "btc", "crypto", "gold", "etf", "stock", "property"})) {
+    return "asset_context";
+  }
+
+  // More specific question families run first so, for example, an asset's
+  // history does not get mistaken for a general portfolio history request.
+  if (HasAny(q, {"saved thought", "planning note", "what did i discuss",
+                 "what did i ask aero", "conversation", "saved notes", "notes about",
+                 "what notes", "my notes"})) return "notes";
+  if (HasAny(q, {"what happened", "happened before", "happened after",
+                 "around this time", "around a portfolio change", "portfolio events",
+                 "salary", "income received", "rental income", "cashflow", "cash flow"})) return "events";
+  if (HasAny(q, {"risk preference", "risk tolerance", "preference",
+                 "what do i prefer", "what did i prefer", "conservative",
+                 "aggressive", "moderate risk"})) return "preference_context";
+  if (HasAny(q, {"research", "evidence", "source", "what supported",
+                 "supporting evidence", "what did i conclude"})) return "evidence";
+  if (HasAny(q, {"goal", "goals", "target", "down payment", "retirement",
+                 "house", "car", "iphone", "emergency fund"}) &&
+      HasAny(q, {"progress", "how far", "coverage", "how much toward",
+                 "funded", "at risk", "fund this", "what supports",
+                 "connected to", "linked assets", "which assets", "value of assets",
+                 "done toward", "actions toward", "for this goal", "goal behind",
+                 "which decisions support", "decisions for my goal", "support my goal",
+                 "covered", "assets are linked", "assets linked to this goal",
+                 "decisions are recorded for my goal"})) return "goal_context";
+  if (HasAny(q, {"why did i", "why did we", "why i chose", "reason for",
+                 "decision", "decisions", "investment action", "what did i decide",
+                 "change my mind", "revised", "supersed"})) return "decision_context";
+  if (HasAny(q, {"goal", "goals", "target", "down payment", "retirement",
+                 "house", "car", "iphone", "emergency fund"})) {
+    if (HasAny(q, {"progress", "how far", "coverage", "how much toward",
+                   "funded", "at risk", "fund this", "what supports"})) return "goal_context";
+    return "goals";
+  }
+  if (HasAny(q, {"allocation", "asset mix", "portfolio mix", "percentage",
+                 "weight of", "weights", "diversification", "contribute most",
+                 "largest holdings", "top assets", "what makes up my portfolio"})) return "portfolio_allocation";
+  if (HasAny(q, {"cost basis", "bought for", "purchase price", "sell history",
+                 "over time", "what is this asset worth", "what did i pay"})) return "asset_history";
+  if (HasAny(q, {"history", "over the last", "over the past", "trend",
+                 "how has", "changed between", "change over", "lowest",
+                 "highest", "performance", "fell", "rose", "dropped", "gained",
+                 "lost", "declined", "increased"})) {
+    if (HasAny(q, {"asset", "gold", "bitcoin", "btc", "reit", "etf", "stock",
+                   "crypto", "property", "land"})) return "asset_history";
+    return "portfolio_history";
+  }
+  if (HasAny(q, {"worth", "net worth", "portfolio value", "total value",
+                 "how much do i have"})) return "portfolio_value";
+  if (HasAny(q, {"profile", "yearly income", "age band", "financial situation"})) return "profile";
+  if (HasAny(q, {"tell me about", "describe this", "details for"}) &&
+      !HasAny(q, {"goal", "goals"})) return "asset_context";
+  if (HasAny(q, {"note", "notes", "saved thought", "planning note", "conversation",
+                 "what did i discuss", "what did i ask aero"})) return "notes";
+  if (HasAny(q, {"asset", "holding", "investment", "own", "position", "ticker",
+                 "symbol", "gold", "bitcoin", "btc", "reit", "etf", "stock",
+                 "crypto", "property", "land"})) return "asset_context";
+  if (HasAny(q, {"journey", "everything", "show me all", "story so far"})) return "journey";
+  return "decision_context";
+}
 
 ValidationResult ContextEngine::ValidateGoal(const std::string& title,
                                              double target_amount,
