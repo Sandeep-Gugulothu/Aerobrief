@@ -1,0 +1,11 @@
+# Normalize line endings across Windows, macOS, and Linux CI
+* text=auto eol=lf
+
+# Protect binary files (Relate database & diagrams)
+*.rl binary
+*.png binary
+*.jpg binary
+*.ico binary
+
+# Keep lockfile diffs clean
+pnpm-lock.yaml -diff

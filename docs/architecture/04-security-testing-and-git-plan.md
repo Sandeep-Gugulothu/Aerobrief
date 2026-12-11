@@ -26,7 +26,7 @@
 3. **Commit discipline:**
    - Meaningful commit messages (`feat:`, `fix:`, `docs:`, `test:`).
    - Never commit `.env`, `node_modules/`, or real user data.
-   - Commit the synthetic, judge-inspectable `relate-store/aerobrief.rl` once seeded and verified.
+   - Commit the synthetic, judge-inspectable `relate-store/aerobrief-sandeep.rl` once seeded and verified.
 
 ---
 
@@ -37,7 +37,7 @@ We test alongside development—not at the end—using **Vitest** (or Node test 
 | Level | What We Verify |
 |---|---|
 | **Unit Tests** | Input validators, AI Context Builder formatting, idempotent ID generation, and error normalization. |
-| **Integration Tests (Relate)** | Creating `Goal`, `Decision`, `Asset`, `Evidence`; `db.checkpoint()`; reopening `aerobrief.rl` in a fresh process to verify persistence; duplicate prevention (`MERGE`); deletion without orphaned edges. |
+| **Integration Tests (Relate)** | Creating `Goal`, `Decision`, `Asset`, `Evidence`; `db.checkpoint()`; reopening `aerobrief-sandeep.rl` in a fresh process to verify persistence; duplicate prevention (`MERGE`); deletion without orphaned edges. |
 | **API Tests** | Route handlers for valid requests, empty/invalid inputs (`400`), missing records (`404`), duplicate submissions, and user isolation (`user_id` scoping). |
 | **Failure & Edge-Case Tests** | Missing/invalid BYOK AI key (graph & retrieval still work cleanly), empty graph state, and malformed JSON portfolio import. |
 | **End-to-End (E2E)** | Complete critical workflow: Create Goal → Record Decision → Restart App → Ask AI Advisor → Verify Answer + Supporting Evidence. |

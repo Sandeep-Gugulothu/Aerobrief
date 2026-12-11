@@ -26,7 +26,7 @@ The application exposes a documented interface that can support future integrati
 
 ## 3. High-Level Architecture
 
-![AeroBrief High-Level Architecture](../../design/diagrams/high-level-architecture.png)
+![AeroBrief High-Level Architecture](../design/diagrams/high-level-architecture.png)
 
 ## 4. Application Structure
 
@@ -415,7 +415,7 @@ A future multi-instance deployment would require a revised storage and coordinat
 |---|---|---|
 | Frontend | Next.js | Web application |
 | UI | React | Interactive interface |
-| Language | TypeScript | Application implementation |
+| Language | TypeScript & C++20 | Application & Core Context Engine |
 | Runtime | Node.js | Server-side execution |
 | API | Next.js Route Handlers | Application interface |
 | Graph Engine | Relate | Connected financial memory |
