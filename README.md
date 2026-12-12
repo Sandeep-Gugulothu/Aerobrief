@@ -1,94 +1,48 @@
-# AeroBrief
+# Aerovest
 
-Connected financial memory for an AI-powered financial advisor — built for the **Relate by Neo4j ("Context, connected") Hackathon**.
+Aerovest connects your investments to the goals, choices, preferences, and research behind them—so you can remember why you made a financial decision.
 
-## Use Case
+## Use case
 
-Traditional AI financial assistants answer questions using only the current conversation or flat portfolio tables. However, financial decisions are **longitudinal**: a user's current portfolio is shaped by past decisions, financial goals, personal preferences, and changing circumstances.
+I’m a student at IIT Guwahati, and keeping track of money and assets for myself and my parents has become a mess. I can forget why we made an investment, lose the research behind it, or make a new decision without remembering the goal we set earlier. I also want control over what parts of our financial history are shared with an AI assistant.
 
-**AeroBrief** solves this by building a persistent financial memory graph with **Relate by Neo4j**, connecting:
-- **Financial Goals** (e.g., *Build wealth over 15 years*, *Home Down Payment*)
-- **Investment Decisions** (e.g., *Invested ₹50,000 in Nifty 50 Index Fund* + reasoning)
-- **Assets** (e.g., *NIFTY50*, *PPFAS*, *GOLDBEES*, *LIQUIDBEES*)
-- **Goal-scoped preferences** (for example, cautious for a home reserve, moderate growth for long-term wealth, and high risk with a strict cap for a separate crypto experiment)
-- **Portfolio Snapshots** (daily asset values; totals and allocation are derived when read)
-- **Supporting Evidence** (notes and advisor sessions)
+Aerovest keeps that context connected. For example, if I’m thinking about selling Bitcoin, I can ask what goals, decisions, preferences, research, and recent portfolio changes I should consider. The Advisor retrieves relevant records from Relate, and I can inspect the connections in the graph explorer. The portfolio in this repo is illustrative mock data, not live account or market data.
 
-When the user asks the AI advisor a question, AeroBrief traverses these connected relationships in Relate, ranks the retrieved memories in its **C++17 Context Engine**, and returns **evidence-backed, contextual answers** rather than generic advice.
+## How it uses Relate
 
-## How It Uses Relate
+- **Mode:** Single file (`.rl`).
+- **Why this mode:** The saved graph is included in the repo, so someone can clone the project and inspect the same demo data without setting up a separate database server.
+- **What the graph models:** Users, assets, goals, dated risk preferences, investment decisions, portfolio events, research evidence, and daily portfolio snapshots. Decisions connect to the assets, goals, preferences, and evidence behind them. Assets connect to dated snapshots through `OBSERVED_IN`; totals and allocations are calculated from those observations. The app uses parameterized Cypher to retrieve a bounded set of relevant records for a question. Its C++17 Context Engine classifies questions and ranks relevant decision memories; a TypeScript fallback is available when the native engine has not been built.
 
-- **Mode:** Single file
-- **Why this mode:** Hackathon judges need to clone the repository, run the app, and inspect a persistent Relate store without running an external database server. A single-file `.rl` store (`relate-store/aerobrief-sandeep.rl`) makes the graph portable, inspectable, and zero-setup.
-- **What the graph models:**
-  - `User -[:HAS_GOAL]-> Goal`
-  - `User -[:MADE_DECISION]-> Decision`
-  - `User -[:HAS_PREFERENCE]-> Preference`
-  - `Decision -[:MOTIVATED_BY]-> Goal`
-  - `Decision -[:INVOLVES { action, amount_minor }]-> Asset`
-  - `Decision -[:INFLUENCED_BY]-> Preference`
-  - `Preference -[:APPLIES_TO]-> Goal`
-  - `Decision -[:SUPPORTED_BY]-> Evidence`
-  - `Decision -[:REVISES]-> Decision`
-  - `Asset -[:OBSERVED_IN { value_minor, currency }]-> Snapshot`
-  - Snapshot totals are derived from observed asset values; there are no `NEXT_DAY` or investor-to-snapshot edges.
+## Setup and run
 
-## Setup and Run
+**Prerequisites:** Node.js 22 or later and pnpm 10 or later. CMake and a C++17 compiler are optional.
 
-### Prerequisites
-- **Node.js 22+** and **pnpm 10+**
-- *(Optional)* **CMake 3.20+ & C++17 compiler** (`g++` / `clang++` / MSVC) for the native C++ context engine (falls back cleanly to TypeScript if not compiled)
+Install dependencies:
 
-### Install & Run
 ```bash
-# 1. Install dependencies
 pnpm install
+```
 
-# 2. (Optional) Build & test the C++17 Context Engine
-cmake -B cpp/build -S cpp
+Optionally build the C++17 Context Engine. Without it, the app uses its TypeScript fallback:
+
+```bash
+cmake -S cpp -B cpp/build
 cmake --build cpp/build
-ctest --test-dir cpp/build --output-on-failure
+```
 
-# 3. Run the test suite (Vitest + Relate persistence + API tests)
-pnpm test
+Start Aerovest:
 
-# 4. Start the application
+```bash
 pnpm dev
 ```
 
-Open **http://localhost:3000** in your browser.
+Open [http://localhost:3000/dashboard/ai-chat](http://localhost:3000/dashboard/ai-chat) and ask:
 
-### Optional: BYOK AI Provider
-AeroBrief works out of the box with its deterministic **C++17 fallback** (no API key required). To use cloud LLM inference, either:
-- Copy `.env.example` to `.env.local` and set `OPENAI_API_KEY` or `GEMINI_API_KEY`, **or**
-- Click **BYOK** in the right-hand AI Chat sidebar and paste your OpenAI (`gpt-4o-mini`) or Gemini (`gemini-2.5-flash`) key.
+> I’m thinking about selling Bitcoin. What goals, decisions, and recent sales should I look at?
 
-## Where the Data Lives
+No AI API key is needed for a deterministic answer using Relate. To get a response generated by a cloud AI provider, set `OPENAI_API_KEY` or `GEMINI_API_KEY` in `.env.local`. Aerovest sends that provider only the retrieved context for the question. On Vercel, the graph is copied to temporary `/tmp` storage for each function instance; changes there are temporary and are not shared durable user data.
 
-The persistent single-file Relate store lives at:
-`./relate-store/aerobrief-sandeep.rl`
+## Where the data lives
 
-This inspectable hackathon scenario belongs to Sandeep and covers 252 dated
-portfolio snapshots from 2025-12-10 through 2026-12-10. It records the rental
-property purchase dated 2022-08-15, then opens the tracked year with that
-previously owned property share and land. It records goals, dated risk
-preferences, savings and rental-income events, investments, and partial sales.
-Research questions and summaries are connected to the decisions they informed;
-the earlier property purchase has no invented research attached. All portfolio
-values are illustrative mock data stored in Relate; the single-user demo uses
-the `sandeep-1` user ID and does not seed or substitute values at runtime.
-Rebuild the dedicated demo store with
-`node scripts/seed-sandeep-portfolio.mjs`.
-
-## Documentation
-
-- [01 — Problem Statement](docs/01-problem-statement.md)
-- [02 — User Personas & Stories](docs/02-user-personas.md)
-- [03 — Requirements (SRS)](docs/03-requirements.md)
-- [04 — MVP Scope](docs/04-mvp-scope.md)
-- [05 — User Flows](docs/05-user-flows.md)
-- [06 — Acceptance Criteria](docs/06-acceptance-criteria.md)
-- [07 — Assumptions & Risks](docs/07-assumptions-and-risks.md)
-- [08 — Open Questions](docs/08-open-questions.md)
-- [09 — Implementation Plan](docs/09-implementation-plan.md)
-- [Changelog & Engineering Decisions](CHANGELOG.md)
+The persistent Relate store included in this repo is [`relate-store/aerobrief-sandeep.rl`](relate-store/aerobrief-sandeep.rl). It contains the illustrative assets, dated portfolio observations, and connected decisions and context.
